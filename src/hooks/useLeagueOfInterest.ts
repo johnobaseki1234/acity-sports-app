@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState, useCallback } from "react";
 import { createClient } from "@/lib/supabase/client";
 
-const STORAGE_KEY = "vanguard_league_ids";
-const ONBOARDING_KEY = "vanguard_onboarding_done";
+const STORAGE_KEY = "fenrix_league_ids";
+const ONBOARDING_KEY = "fenrix_onboarding_done";
 
 /**
  * A user's "Leagues of Interest" (selected season ids from the optional

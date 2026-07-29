@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -60,7 +60,7 @@ export function LoginForm() {
       </div>
 
       {error && (
-        <div className="bg-vanguard-crimson/10 border border-vanguard-crimson/30 text-vanguard-crimson text-sm rounded-lg px-3 py-2">
+        <div className="bg-fenrix-crimson/10 border border-fenrix-crimson/30 text-fenrix-crimson text-sm rounded-lg px-3 py-2">
           {error}
         </div>
       )}

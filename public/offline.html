@@ -3,55 +3,159 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Offline · VANGUARD</title>
+    <meta name="theme-color" content="#0D0E10" />
+    <title>Offline · FENRIX</title>
     <style>
+      /*
+        Fenrix offline shell.
+
+        Self-contained by design: the only external asset is the shattered
+        emblem, which the service worker precaches alongside this file — never
+        reference /_next/* build assets here, they are hashed per-deploy and
+        get garbage-collected (see sw.js).
+
+        The centrepiece is the brand's own shattered-wolf artwork (RGBA, so it
+        sits directly on the page with no tile behind it). A slow breathing
+        drift keeps it feeling broken-but-alive rather than like a static
+        error graphic.
+      */
+      * { box-sizing: border-box; }
+
       body {
         margin: 0;
         min-height: 100vh;
+        min-height: 100dvh;
         display: flex;
         align-items: center;
         justify-content: center;
-        font-family: system-ui, -apple-system, sans-serif;
-        background: #0D0E10;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: #0d0e10;
         color: #f4f4f5;
         text-align: center;
         padding: 1.5rem;
+        overflow: hidden;
+        -webkit-font-smoothing: antialiased;
       }
-      .card {
-        max-width: 22rem;
+
+      /* Ambient glows — same volt/crimson pairing as the match header. */
+      .glow { position: fixed; border-radius: 9999px; filter: blur(70px); pointer-events: none; }
+      .glow.volt { top: -90px; left: -70px; width: 260px; height: 260px; background: rgba(204, 255, 0, 0.07); }
+      .glow.crimson { bottom: -110px; right: -80px; width: 280px; height: 280px; background: rgba(255, 42, 74, 0.07); }
+
+      .card { max-width: 22rem; position: relative; }
+
+      /* ── Shattered wolf ─────────────────────────────────────────── */
+      .wolf {
+        width: 220px;
+        height: 220px;
+        margin: 0 auto 1.75rem;
+        display: block;
+        object-fit: contain;
+        animation: breathe 5.5s ease-in-out infinite;
+        will-change: transform, opacity;
       }
-      .badge {
-        width: 4rem;
-        height: 4rem;
-        border-radius: 9999px;
-        background: #CCFF00;
-        color: #000;
-        font-size: 1.75rem;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        margin: 0 auto 1rem;
+      @keyframes breathe {
+        0%, 100% { transform: scale(1) rotate(-0.5deg); opacity: 0.9; }
+        50%      { transform: scale(1.035) rotate(0.5deg); opacity: 1; }
       }
-      h1 { font-size: 1.25rem; margin: 0 0 0.5rem; }
-      p { color: #a1a1aa; font-size: 0.9rem; line-height: 1.5; }
+
+      h1 {
+        font-size: 1.6rem;
+        font-weight: 900;
+        letter-spacing: -0.02em;
+        margin: 0 0 0.5rem;
+      }
+      .sub {
+        color: #a1a1aa;
+        font-size: 0.9rem;
+        line-height: 1.55;
+        margin: 0;
+      }
+      .sync {
+        color: #71717a;
+        font-size: 0.78rem;
+        line-height: 1.5;
+        margin: 0.85rem 0 0;
+      }
+
       button {
-        margin-top: 1.25rem;
-        background: #CCFF00;
+        margin-top: 1.5rem;
+        width: 100%;
+        background: #ccff00;
         color: #000;
         border: 0;
-        padding: 0.65rem 1.25rem;
-        border-radius: 0.75rem;
-        font-weight: 600;
+        padding: 0.85rem 1.25rem;
+        border-radius: 1rem;
+        font-size: 0.95rem;
+        font-weight: 800;
+        font-family: inherit;
         cursor: pointer;
+        transition: transform 0.1s ease, opacity 0.15s ease;
+      }
+      button:active { transform: scale(0.97); }
+
+      /* Quiet reconnection heartbeat. */
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        margin-top: 1.1rem;
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: #71717a;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 9999px;
+        background: #ccff00;
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        0%, 100% { opacity: 0.25; transform: scale(0.85); }
+        50%      { opacity: 1; transform: scale(1); }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .wolf, .dot { animation: none; }
+      }
+      @media (min-width: 640px) {
+        .wolf { width: 260px; height: 260px; }
+        h1 { font-size: 1.8rem; }
       }
     </style>
   </head>
   <body>
+    <div class="glow volt"></div>
+    <div class="glow crimson"></div>
+
     <div class="card">
-      <div class="badge">🏆</div>
-      <h1>You're offline</h1>
-      <p>VANGUARD can't reach the network right now. Check your connection and try again — live scores will reload automatically once you're back.</p>
-      <button onclick="location.reload()">Retry</button>
+      <img class="wolf" src="/fenrix-shattered-emblem.png" alt="" aria-hidden="true" />
+
+      <h1>You&rsquo;re offline.</h1>
+      <p class="sub">
+        Your connection is unavailable right now. Don&rsquo;t worry &mdash;
+        Fenrix will reconnect when you&rsquo;re back online.
+      </p>
+      <p class="sync">Saved data is still available. Changes made offline sync once you reconnect.</p>
+
+      <button onclick="location.reload()">Try Again</button>
+
+      <p class="status"><span class="dot"></span> Reconnecting</p>
     </div>
+
+    <script>
+      // Reload the moment connectivity returns — and, because the `online`
+      // event is unreliable on some mobile browsers, also probe the network
+      // directly every few seconds. HEAD + no-store keeps the probe free.
+      window.addEventListener("online", function () { location.reload(); });
+      setInterval(function () {
+        fetch("/", { method: "HEAD", cache: "no-store" })
+          .then(function (r) { if (r.ok) location.reload(); })
+          .catch(function () {});
+      }, 6000);
+    </script>
   </body>
 </html>

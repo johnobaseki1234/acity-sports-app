@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { COURT, buildZoneGeometry, ZONE_NAMES } from "@/lib/utils/courtZones";
 
@@ -13,7 +13,7 @@ export function ZonePicker({
   const zones = buildZoneGeometry();
 
   return (
-    <div className="bg-zinc-900 border-2 border-vanguard-volt/40 rounded-2xl p-4 text-center">
+    <div className="bg-zinc-900 border-2 border-fenrix-volt/40 rounded-2xl p-4 text-center">
       <p className="text-sm text-zinc-300 font-semibold uppercase tracking-wider mb-3">
         Tap the shot location
       </p>

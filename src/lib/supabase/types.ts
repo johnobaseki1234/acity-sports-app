@@ -32,6 +32,24 @@ export type Season = {
     points_draw: number;
     points_loss: number;
   };
+  /** Ambassador-provisioned team size for football (9/10/11-aside); null = sport default (phase-l). */
+  squad_size?: number | null;
+  /** Post-season series length (phase-r). */
+  playoff_format: "best_of_3" | "best_of_5" | "best_of_7";
+  /** How many matchdays the regular season runs for, before playoffs (phase-s). */
+  regular_season_matchweeks?: number | null;
+  /** Standalone knockout event, not a real league — seedable from any school's
+   *  teams, excluded from the public Standings tab / league picker (phase-ab). */
+  is_tournament?: boolean;
+  /** Auto-created per-sport "Friendlies · {Sport}" container season (phase-ad).
+   *  Carries is_tournament=true too, inheriting every public-picker exclusion;
+   *  admin bracket/promo pickers skip it via this flag. */
+  is_friendlies?: boolean;
+  /** Football competition lineage (phase-bc): a cup / super-cup season points
+   *  back to the league season it was spawned from. Null on standalone leagues. */
+  parent_season_id?: string | null;
+  /** 'fa_cup' / 'champions_league' added in phase-BH for Ashesi's AFA. */
+  competition_kind?: "league" | "cup" | "super_cup" | "fa_cup" | "champions_league" | null;
   created_at: string;
   sport?: Sport;
   school?: School;
@@ -43,6 +61,9 @@ export type School = {
   short_name: string;
   slug: string;
   primary_color: string;
+  logo_url: string | null;
+  /** Hidden schools drop out of public directories/onboarding but keep their leagues' history (phase-y). */
+  is_active?: boolean;
   created_at: string;
 };
 
@@ -61,6 +82,8 @@ export type Team = {
   logo_url: string | null;
   primary_color: string;
   secondary_color: string;
+  /** Archived teams (match history exists) drop out of new-match pickers but keep their pages (phase-x). */
+  is_active?: boolean;
   created_at: string;
 };
 
@@ -83,9 +106,31 @@ export type Player = {
   photo_url: string | null;
   athlete_key?: string | null;
   status?: "active" | "retired" | "alumni";
+  /** Explicit height property surfaced on Transfer Market blocks (phase-l). */
+  height_cm?: number | null;
+  /** On the open recruitment market — no active team alignment (phase-af). */
+  is_free_agent?: boolean;
+  /** Permanent squad role set by the coach (phase-bf). At most one captain and
+   *  one vice-captain per team. The per-MATCH armband lives on match_lineups,
+   *  so a substitution handover never rewrites the squad's standing roles. */
+  squad_role?: "captain" | "vice_captain" | null;
   is_active: boolean;
   created_at: string;
   team?: Team;
+};
+
+export type StaffRole = "head_coach" | "assistant_coach" | "manager" | "physio";
+
+/** Coaching staff (phase-bf). Deliberately NOT players: staff never enter
+ *  rosters, lineups, statistics or transfer logic. */
+export type TeamStaff = {
+  id: string;
+  team_id: string;
+  name: string;
+  role: StaffRole;
+  photo_url: string | null;
+  is_active: boolean;
+  created_at: string;
 };
 
 export type MatchStatus =
@@ -111,8 +156,18 @@ export type Match = {
   away_score: number;
   home_sets: number[] | null;
   away_sets: number[] | null;
+  /** Basketball timeout counters, synced live to every device + public view (phase-ag). */
+  home_timeouts_left?: number;
+  away_timeouts_left?: number;
   scorer_id: string | null;
   matchday: number | null;
+  /** Classification (phase-ad): friendlies score live like any match but never
+   *  touch standings, leaderboards, or brackets. */
+  match_type?: "league" | "tournament" | "friendly";
+  /** Basketball playoff series linkage (phase-bb): set when this match is one
+   *  game of a best-of-N series. game_number is 1-based within the series. */
+  playoff_series_id?: string | null;
+  series_game_number?: number | null;
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
@@ -133,10 +188,21 @@ export type MatchEvent = {
   details: Record<string, unknown> | null;
   created_at: string;
   created_by: string;
+  /** Monotonic per-match ordering authority assigned server-side (Phase J). */
+  sequence?: number | null;
+  /** Soft-delete: non-null means the event was voided and must be ignored by all aggregates. */
+  voided_at?: string | null;
+  voided_by?: string | null;
+  updated_at?: string | null;
   team?: Team;
   player?: Player;
   assist_player?: Player;
 };
+
+/** True for ledger rows that still count (not voided). */
+export function isActiveEvent(e: { voided_at?: string | null }): boolean {
+  return e.voided_at == null;
+}
 
 export type Standing = {
   season_id: string;
@@ -246,10 +312,20 @@ export type MatchLineup = {
   match_id: string;
   team_id: string;
   player_id: string;
-  role: string;
-  x: number;
-  y: number;
+  role: string | null;
+  x: number | null;
+  y: number | null;
   is_starter: boolean;
+  /** Tactical slot key, e.g. "gk", "lcm" (phase-l). */
+  slot_id: string | null;
+  /** Human-readable formation slot, e.g. "GK", "LCM" (phase-n). */
+  position_in_formation: string | null;
+  jersey_number: number | null;
+  /** Wearing the armband for THIS match (phase-bf). Seeded from the squad
+   *  captain, then reassigned in-match if the captain is substituted off. */
+  is_match_captain?: boolean;
+  /** Non-null once the lineup was submitted — only then is it publicly visible. */
+  submitted_at: string | null;
   created_at: string;
 
   player?: Player;
@@ -268,6 +344,144 @@ export type Substitution = {
   player_in?: Player;
 };
 
+/** Single-elimination bracket node (phase-aa). Round 1 is the widest round;
+ *  the winner of a node advances into parent_node_id (even positions → slot A,
+ *  odd → slot B). match_id links the real fixture once both teams are known. */
+export type TournamentNode = {
+  id: string;
+  season_id: string;
+  round_number: number;
+  position: number;
+  team_a_id: string | null;
+  team_b_id: string | null;
+  seed_a: number | null;
+  seed_b: number | null;
+  parent_node_id: string | null;
+  match_id: string | null;
+  created_at: string;
+
+  team_a?: Team | null;
+  team_b?: Team | null;
+  match?: Match | null;
+};
+
+export type PlayoffSeriesStatus = "pending" | "in_progress" | "complete";
+
+/**
+ * Basketball-only best-of-N playoff series (phase-bb). One series per bracket
+ * node; each game is a real `matches` row linked via matches.playoff_series_id.
+ * Wins/status/winner are recomputed from finished games by a DB trigger — never
+ * hardcoded — so score corrections and reversals recalculate the bracket.
+ */
+export type PlayoffSeries = {
+  id: string;
+  season_id: string;
+  node_id: string;
+  round_number: number;
+  position: number;
+  best_of: number;
+  required_wins: number;
+  team_a_id: string | null;
+  team_b_id: string | null;
+  seed_a: number | null;
+  seed_b: number | null;
+  team_a_wins: number;
+  team_b_wins: number;
+  winner_team_id: string | null;
+  status: PlayoffSeriesStatus;
+  created_at: string;
+
+  team_a?: Team | null;
+  team_b?: Team | null;
+  winner_team?: Team | null;
+  games?: Match[];
+};
+
+/** "Bring Fenrix to your school" lead-capture submission (phase-ae). */
+export type DemoRequest = {
+  id: string;
+  name: string;
+  school_email: string;
+  role: "coach" | "director" | "student" | "other";
+  message: string | null;
+  created_at: string;
+};
+
+export type TransferType = "loan" | "permanent" | "free";
+
+/** Transfer Market ledger entry (phase-n). */
+export type Transfer = {
+  id: string;
+  player_id: string;
+  from_team_id: string | null;
+  to_team_id: string | null;
+  season_id: string | null;
+  transfer_type: TransferType;
+  transfer_date: string;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  player?: Player;
+  from_team?: Team;
+  to_team?: Team;
+  season?: Season;
+};
+
+/** Singleton homepage promo config (phase-ac): countdown banner + featured tournament flyer. */
+export type SiteSettings = {
+  id: number;
+  is_countdown_active: boolean;
+  countdown_target_time: string | null;
+  countdown_label: string;
+  featured_tournament_id: string | null;
+  flyer_image_url: string | null;
+  flyer_title: string | null;
+  /** League-office switch gating coach transfer invites (phase-af). */
+  transfer_window_open?: boolean;
+  updated_at: string;
+};
+
+/** Coach-initiated roster invite awaiting league-office action (phase-af).
+ *  Players have no accounts — the admin records the player's answer and
+ *  Complete runs the atomic move (roster + free agency + transfers ledger). */
+export type TransferRequestStatus = "pending" | "approved_by_player" | "rejected" | "completed";
+
+export type TransferRequest = {
+  id: string;
+  player_id: string;
+  source_team_id: string | null;
+  destination_team_id: string;
+  initiated_by: "coach" | "admin";
+  status: TransferRequestStatus;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+
+  player?: Player;
+  source_team?: Team | null;
+  destination_team?: Team;
+};
+
+export type ContentType = "hero_spotlight" | "announcement" | "editorial_feature";
+
+export type SiteContent = {
+  id: string;
+  type: ContentType;
+  title: string;
+  subtitle: string | null;
+  body: string | null;
+  image_url: string | null;
+  cta_label: string | null;
+  cta_href: string | null;
+  is_active: boolean;
+  priority: number;
+  published_at: string;
+  expires_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlayerStats = {
   player_id: string;
 
@@ -277,6 +491,12 @@ export type PlayerStats = {
   yellow_cards: number;
   red_cards: number;
   saves: number;
+  /** Finished matches this keeper's team conceded zero (derived from the submitted lineup GK). */
+  clean_sheets: number;
+  /** Shots on target — football, derived from shot_on_target events (phase-ah). */
+  shots_on_target?: number;
+  /** Goals conceded while the submitted GK — football keepers (phase-ah). */
+  goals_against?: number;
   minutes_played: number;
 
   // Basketball Performance Fields

@@ -78,6 +78,26 @@ export function reconcileTimeline<T extends ReconcilableEvent>(
 }
 
 /**
+ * Order a MatchEvent-shaped array (rows carry `sequence` + `created_at`) into a
+ * deterministic timeline. Dedupes by id — a later copy of the same id wins, so a
+ * confirmed server row replaces its optimistic ghost. `created_at` maps to the
+ * authoritative server timestamp; `sequence` (Phase J) outranks it.
+ */
+export function reconcileMatchEvents<
+  T extends { id: string; sequence?: number | null; created_at?: string | null; client_ts?: string | null }
+>(events: readonly T[], order: "asc" | "desc" = "asc"): T[] {
+  const byId = new Map<string, T>();
+  for (const ev of events) byId.set(ev.id, ev);
+  const sorted = [...byId.values()].sort((a, b) =>
+    compareEvents(
+      { id: a.id, sequence: a.sequence ?? null, server_ts: a.created_at ?? null, client_ts: a.client_ts ?? null },
+      { id: b.id, sequence: b.sequence ?? null, server_ts: b.created_at ?? null, client_ts: b.client_ts ?? null }
+    )
+  );
+  return order === "desc" ? sorted.reverse() : sorted;
+}
+
+/**
  * Merge a batch of incoming packets (realtime inserts, offline sync replays,
  * out-of-order deliveries) into an existing timeline. Returns a fresh array.
  */

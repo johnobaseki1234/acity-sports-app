@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -185,10 +185,14 @@ export function LiveTicker() {
     };
   }, [isAdmin, mapRow, showToast]);
 
-  if (isAdmin || matches.length === 0) return null;
+  // The ticker is redundant where match cards already show the same games —
+  // Home and the Fixtures pages — so hide the BAR there, but the effect above
+  // keeps running so live toasts still fire. Visible on all other public pages.
+  const isDuplicativeSurface = pathname === "/" || pathname.startsWith("/fixtures");
+  if (isAdmin || isDuplicativeSurface || matches.length === 0) return null;
 
   return (
-    <div className="bg-gradient-to-r from-vanguard-crimson to-vanguard-crimson/90 text-white dark:from-zinc-900 dark:to-zinc-900 border-b border-vanguard-crimson/40 dark:border-zinc-800">
+    <div className="bg-gradient-to-r from-fenrix-crimson to-fenrix-crimson/90 text-white dark:from-zinc-900 dark:to-zinc-900 border-b border-fenrix-crimson/40 dark:border-zinc-800">
       <div className="max-w-5xl mx-auto px-4 py-2 flex items-center gap-3 overflow-x-auto scrollbar-hide">
         <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide shrink-0">
           <Radio className="h-3.5 w-3.5 animate-pulse" /> Live

@@ -1,13 +1,18 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { computeStandings } from "@/lib/utils/standings";
 import { enrichBasketballStandings, type BasketballRow } from "@/lib/utils/basketballStandings";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { LeagueTags } from "@/components/home/LeagueTags";
-import { getActiveSeasons } from "@/lib/utils/leagues";
-import { Trophy, Swords } from "lucide-react";
-import type { Match, Season, Sport, Team } from "@/lib/supabase/types";
+import { getActiveSeasons, isSeasonLive } from "@/lib/utils/leagues";
+import { BasketballSeriesBracket } from "@/components/tournaments/BasketballSeriesBracket";
+import { CompetitionStages } from "@/components/tournaments/CompetitionStages";
+import { ChampionshipSeriesCard } from "@/components/tournaments/ChampionshipSeriesCard";
+import { fetchSeasonSeries, isSingleSeriesSeason } from "@/lib/series/fetchSeries";
+import { zonesFor, zoneAt, isZoneBoundary } from "@/lib/standings/qualification";
+import { Trophy, Swords, ArrowRight } from "lucide-react";
+import type { Match, PlayoffSeries, Season, Sport, Team } from "@/lib/supabase/types";
 
 type FormResult = "W" | "D" | "L";
 
@@ -35,8 +40,14 @@ const MATCH_SELECT = `
   season:seasons(*, sport:sports(*))
 `;
 
-export default async function StandingsPage({ params }: { params: Promise<{ sport: string }> }) {
-  const { sport: sportSlug } = await params;
+export default async function StandingsPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ sport: string }>;
+  searchParams: Promise<{ season?: string }>;
+}) {
+  const [{ sport: sportSlug }, { season: requestedSeasonId }] = await Promise.all([params, searchParams]);
   const supabase = await createClient();
 
   const [{ data: sport }, allSeasons] = await Promise.all([
@@ -44,22 +55,68 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
     getActiveSeasons(supabase),
   ]);
 
-  if (!sport) notFound();
+  // Unknown sport slug → route to the primary active sport table rather than
+  // rendering a dead "not configured" module.
+  if (!sport) {
+    const primary =
+      allSeasons.find((s) => s.sport?.slug)?.sport?.slug ?? "basketball";
+    if (primary && primary !== sportSlug) redirect(`/standings/${primary}`);
+    return (
+      <div className="space-y-6">
+        <h1 className="text-3xl font-black tracking-tight text-white">Standings</h1>
+        <div className="rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl py-16 text-center">
+          <Trophy className="h-10 w-10 text-zinc-700 mx-auto mb-3" />
+          <p className="font-semibold text-zinc-500">No standings available</p>
+          <p className="text-sm text-zinc-600 mt-1">No active leagues are configured yet.</p>
+        </div>
+      </div>
+    );
+  }
 
-  const { data: season } = await supabase
+  // A sport can have several concurrently-active seasons (e.g. a main league +
+  // a cup). `.single()` errors on >1 row, which is what surfaced as a false
+  // "No active season yet". Fetch them all and pick the one with real activity.
+  const { data: activeSeasonsRaw } = await supabase
     .from("seasons")
     .select("*, sport:sports(*)")
     .eq("sport_id", sport.id)
     .eq("is_active", true)
-    .single();
+    .order("start_date", { ascending: false });
 
-  if (!season) {
+  // Cup / Super-Cup child seasons are tournaments — never a standings "league".
+  const activeSeasons = ((activeSeasonsRaw ?? []) as Season[]).filter(isSeasonLive).filter((s) => !s.is_tournament);
+
+  if (activeSeasons.length === 0) {
     return (
       <div className="space-y-6">
         <PageHeader sport={sport as Sport} activeSportSlug={sportSlug} seasons={allSeasons} />
         <EmptyState sport={sport as Sport} message="No active season yet" />
       </div>
     );
+  }
+
+  // A league tag always passes its own season id — honor it directly so two
+  // same-sport leagues (e.g. ACBL and ABL) never get conflated. Only fall
+  // back to the "most finished matches" guess when no specific league was
+  // requested (e.g. a bare /standings/basketball link).
+  let season = activeSeasons.find((s) => s.id === requestedSeasonId);
+  if (!season) {
+    season = activeSeasons[0];
+    if (activeSeasons.length > 1) {
+      const { data: seasonMatches } = await supabase
+        .from("matches")
+        .select("season_id, status")
+        .in("season_id", activeSeasons.map((s) => s.id))
+        .eq("status", "finished");
+      const finishedBySeason = new Map<string, number>();
+      for (const m of seasonMatches ?? []) {
+        finishedBySeason.set(m.season_id, (finishedBySeason.get(m.season_id) ?? 0) + 1);
+      }
+      season =
+        [...activeSeasons].sort(
+          (a, b) => (finishedBySeason.get(b.id) ?? 0) - (finishedBySeason.get(a.id) ?? 0)
+        )[0] ?? activeSeasons[0];
+    }
   }
 
   const [{ data: seasonTeams }, { data: matches }] = await Promise.all([
@@ -71,8 +128,24 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
       .from("matches")
       .select(MATCH_SELECT)
       .eq("season_id", season.id)
+      // Friendlies live in their own container seasons and can't reach here,
+      // but standings integrity gets an explicit guard regardless.
+      .neq("match_type", "friendly")
+      // Basketball playoff series games are post-season, not regular season —
+      // exclude them from the standings table (no-op for other sports, which
+      // never set playoff_series_id).
+      .is("playoff_series_id", null)
       .order("scheduled_at", { ascending: true }),
   ]);
+
+  // Series-based competitions (phase-bb engine). Basketball uses it for
+  // best-of-N playoff rounds; football uses it for a head-to-head championship
+  // series (ACWPL). The engine is sport-agnostic — the season's sport decides
+  // which events/statistics apply.
+  const playoffSeries: PlayoffSeries[] = await fetchSeasonSeries(supabase, season.id);
+  // A two-team competition decided by one series reads as a championship card,
+  // not a bracket.
+  const championshipSeries = isSingleSeriesSeason(playoffSeries) ? playoffSeries[0] : null;
 
   const teams = (seasonTeams ?? [])
     .map((row) => row.team)
@@ -83,17 +156,57 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
     matches: (matches ?? []) as Match[],
     season: season as Season,
   });
+  // Where this particular competition cuts its table (AFA: top 2 straight to
+  // the Champions League, 3rd–6th into play-offs; everyone else: top 4).
+  const zones = zonesFor(
+    (season as Season | null)?.standings_config as { qualification_zones?: unknown } | null,
+    table.length
+  );
 
   const isBasketball = sportSlug === "basketball";
   const isFootball = sportSlug === "football";
 
+  // Embedded competition stages (football): a league season may spawn an Agha
+  // Cup + Super Cup as child seasons — surface them as stages of THIS season.
+  let cupStageId: string | null = null;
+  let superStageId: string | null = null;
+  if (isFootball) {
+    const { data: children } = await supabase
+      .from("seasons")
+      .select("id, competition_kind")
+      .eq("parent_season_id", season.id);
+    for (const c of children ?? []) {
+      if (c.competition_kind === "cup") cupStageId = c.id as string;
+      if (c.competition_kind === "super_cup") superStageId = c.id as string;
+    }
+  }
+  const hasStages = !!(cupStageId || superStageId);
+
   return (
     <div className="space-y-8">
-      <PageHeader sport={sport as Sport} season={season as Season} activeSportSlug={sportSlug} seasons={allSeasons} />
+      <PageHeader sport={sport as Sport} season={season as Season} activeSportSlug={sportSlug} activeSeasonId={season.id} seasons={allSeasons} />
 
-      {/* Regular Season */}
+      {hasStages && (
+        <CompetitionStages
+          leagueName={season.name}
+          regularHref={`/standings/football?season=${season.id}`}
+          cupHref={cupStageId ? `/tournaments/${cupStageId}` : null}
+          superHref={superStageId ? `/tournaments/${superStageId}` : null}
+          active="regular"
+        />
+      )}
+
+      {/* A two-team competition decided by a single series (ACWPL) leads with
+          the championship card — a league table of two rows says less than the
+          series record does. */}
+      {championshipSeries && (
+        <ChampionshipSeriesCard series={championshipSeries} competitionName={season.name} />
+      )}
+
+      {/* League table */}
+      {!championshipSeries && (
       <section>
-        <SectionTitle icon={<Trophy className="h-5 w-5" />} label="Regular Season" />
+        <SectionTitle icon={<Trophy className="h-5 w-5" />} label="League" />
         {isBasketball ? (
           <BasketballStandingsTable
             rows={enrichBasketballStandings(table, (matches ?? []) as Match[])}
@@ -113,23 +226,24 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
                   <th className="px-1.5 py-2.5 text-center font-black hidden sm:table-cell">F</th>
                   <th className="px-1.5 py-2.5 text-center font-black hidden sm:table-cell">A</th>
                   <th className="px-1.5 py-2.5 text-center font-black">GD</th>
-                  <th className="px-2 py-2.5 text-center font-black text-vanguard-volt">PTS</th>
+                  <th className="px-2 py-2.5 text-center font-black text-fenrix-volt">PTS</th>
                   <th className="px-3 py-2.5 text-right font-black">Form</th>
                 </tr>
               </thead>
               <tbody className="text-zinc-300">
                 {table.map((row, index) => {
                   const isLeader = index === 0;
-                  const isCutoff = index === 3 && table.length > 4;
+                  const isCutoff = isZoneBoundary(zones, index, table.length);
+                  const zone = zoneAt(zones, index);
                   const form = computeForm(row.team_id, (matches ?? []) as Match[]);
                   return (
                     <tr
                       key={row.team_id}
                       className={`h-10 transition-colors hover:bg-white/[0.04] ${
-                        isLeader ? "bg-vanguard-volt/[0.06]" : ""
+                        isLeader ? "bg-fenrix-volt/[0.06]" : ""
                       } ${
                         isCutoff
-                          ? "border-b-2 border-vanguard-volt/30"
+                          ? "border-b-2 border-fenrix-volt/30"
                           : "border-b border-white/5"
                       }`}
                     >
@@ -137,9 +251,11 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
                         <span
                           className={`grid place-items-center w-5 h-5 rounded text-[10px] font-black tabular-nums ${
                             isLeader
-                              ? "bg-vanguard-volt text-black shadow-sm shadow-vanguard-volt/40"
-                              : index < 4
-                              ? "text-vanguard-volt border border-vanguard-volt/30"
+                              ? "bg-fenrix-volt text-black shadow-sm shadow-fenrix-volt/40"
+                              : zone?.tone === "qualify"
+                              ? "text-fenrix-volt border border-fenrix-volt/30"
+                              : zone?.tone === "playoff"
+                              ? "text-sky-400 border border-sky-400/30"
                               : "text-zinc-500"
                           }`}
                         >
@@ -158,9 +274,9 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
                       <td
                         className={`px-1.5 py-1.5 text-center tabular-nums text-xs font-black ${
                           row.goal_diff > 0
-                            ? "text-vanguard-volt"
+                            ? "text-fenrix-volt"
                             : row.goal_diff < 0
-                            ? "text-vanguard-crimson"
+                            ? "text-fenrix-crimson"
                             : "text-zinc-500"
                         }`}
                       >
@@ -168,7 +284,7 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
                         {row.goal_diff}
                       </td>
                       <td className="px-2 py-1.5 text-center">
-                        <span className={`text-sm font-black tabular-nums ${isLeader ? "text-vanguard-volt" : "text-white"}`}>
+                        <span className={`text-sm font-black tabular-nums ${isLeader ? "text-fenrix-volt" : "text-white"}`}>
                           {row.points}
                         </span>
                       </td>
@@ -188,13 +304,20 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
             </table>
           </div>
         )}
-        <div className="flex items-center gap-4 mt-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-sm bg-vanguard-volt" /> Playoff line (top 4)
-          </span>
+        <div className="flex flex-wrap items-center gap-4 mt-2 px-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-600">
+          {zones.map((z) => (
+            <span key={z.label} className="inline-flex items-center gap-1.5">
+              <span
+                className={`h-2 w-2 rounded-sm ${
+                  z.tone === "playoff" ? "bg-sky-400" : z.tone === "relegate" ? "bg-fenrix-crimson" : "bg-fenrix-volt"
+                }`}
+              />
+              {z.label}
+            </span>
+          ))}
           {!isBasketball && (
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-sm bg-vanguard-crimson" /> Loss form
+              <span className="h-2 w-2 rounded-sm bg-fenrix-crimson" /> Loss form
             </span>
           )}
         </div>
@@ -202,13 +325,14 @@ export default async function StandingsPage({ params }: { params: Promise<{ spor
           <EmptyState sport={sport as Sport} message="No teams have been added to this season" />
         )}
       </section>
-
-      {/* Competition Engine */}
-      {isFootball && table.length >= 2 && (
-        <FootballCupSection teams={table} />
       )}
-      {isBasketball && table.length >= 2 && (
-        <BasketballPlayoffsSection teams={table} />
+
+      {/* Competition Engine — football's knockout stages live in their own
+          Agha Cup / Super Cup seasons, reachable from the stage nav above.
+          Basketball shows the real series bracket once one has been drawn
+          via /admin/tournaments; no hardcoded/projected preview otherwise. */}
+      {isBasketball && playoffSeries.length > 0 && (
+        <BasketballSeriesSection series={playoffSeries} seasonId={season.id} />
       )}
     </div>
   );
@@ -227,7 +351,7 @@ function BasketballStandingsTable({
     <div className="overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl">
       {leagueName && (
         <div className="px-3 py-2 border-b border-white/10 bg-white/[0.03]">
-          <span className="text-[10px] font-black uppercase tracking-widest text-vanguard-volt">
+          <span className="text-[10px] font-black uppercase tracking-widest text-fenrix-volt">
             {leagueName}
           </span>
         </div>
@@ -253,16 +377,16 @@ function BasketballStandingsTable({
               <tr
                 key={row.team_id}
                 className={`h-11 transition-colors hover:bg-white/[0.04] ${
-                  isLeader ? "bg-vanguard-volt/[0.06]" : ""
-                } ${isCutoff ? "border-b-2 border-vanguard-volt/30" : "border-b border-white/5"}`}
+                  isLeader ? "bg-fenrix-volt/[0.06]" : ""
+                } ${isCutoff ? "border-b-2 border-fenrix-volt/30" : "border-b border-white/5"}`}
               >
                 <td className="pl-3 pr-1 py-1.5">
                   <span
                     className={`grid place-items-center w-5 h-5 rounded text-[10px] font-black tabular-nums ${
                       isLeader
-                        ? "bg-vanguard-volt text-black shadow-sm shadow-vanguard-volt/40"
+                        ? "bg-fenrix-volt text-black shadow-sm shadow-fenrix-volt/40"
                         : index < 4
-                        ? "text-vanguard-volt border border-vanguard-volt/30"
+                        ? "text-fenrix-volt border border-fenrix-volt/30"
                         : "text-zinc-500"
                     }`}
                   >
@@ -274,7 +398,7 @@ function BasketballStandingsTable({
                 </td>
                 <td className="px-2 py-1.5 text-center tabular-nums text-sm font-black text-white">{row.won}</td>
                 <td className="px-2 py-1.5 text-center tabular-nums text-sm font-bold text-zinc-400">{row.lost}</td>
-                <td className="px-2 py-1.5 text-center tabular-nums text-xs font-black text-vanguard-volt">
+                <td className="px-2 py-1.5 text-center tabular-nums text-xs font-black text-fenrix-volt">
                   .{Math.round(row.winPct * 1000).toString().padStart(3, "0")}
                 </td>
                 <td className="px-2 py-1.5 text-center tabular-nums text-xs text-zinc-400">
@@ -283,9 +407,9 @@ function BasketballStandingsTable({
                 <td
                   className={`px-2 py-1.5 text-center tabular-nums text-xs font-black ${
                     row.goal_diff > 0
-                      ? "text-vanguard-volt"
+                      ? "text-fenrix-volt"
                       : row.goal_diff < 0
-                      ? "text-vanguard-crimson"
+                      ? "text-fenrix-crimson"
                       : "text-zinc-500"
                   }`}
                 >
@@ -297,8 +421,8 @@ function BasketballStandingsTable({
                     <span
                       className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-black tabular-nums ${
                         row.streak.result === "W"
-                          ? "bg-vanguard-volt/15 text-vanguard-volt"
-                          : "bg-vanguard-crimson/15 text-vanguard-crimson"
+                          ? "bg-fenrix-volt/15 text-fenrix-volt"
+                          : "bg-fenrix-crimson/15 text-fenrix-crimson"
                       }`}
                     >
                       {row.streak.result}{row.streak.count}
@@ -319,7 +443,14 @@ function BasketballStandingsTable({
 // ─── Interactive team cell (routes to the team profile hub) ──────────────────
 
 function TeamCell({ team, emphasis }: { team?: Team; emphasis?: boolean }) {
-  const badge = (
+  const badge = team?.logo_url ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={team.logo_url}
+      alt=""
+      className="h-5 w-5 rounded object-contain bg-white/5 shrink-0"
+    />
+  ) : (
     <span
       className="grid place-items-center h-5 w-5 rounded text-[8px] font-black text-white shrink-0"
       style={{ background: team?.primary_color ?? "#52525b" }}
@@ -343,270 +474,35 @@ function TeamCell({ team, emphasis }: { team?: Team; emphasis?: boolean }) {
       className="group/team flex items-center gap-2 min-w-0 transition-all duration-200 hover:opacity-100 opacity-90 hover:scale-[1.02] origin-left"
     >
       {badge}
-      <span className={`truncate text-[13px] group-hover/team:text-vanguard-volt transition-colors ${emphasis ? "font-black text-white" : "font-semibold text-zinc-200"}`}>
+      <span className={`truncate text-[13px] group-hover/team:text-fenrix-volt transition-colors ${emphasis ? "font-black text-white" : "font-semibold text-zinc-200"}`}>
         {team?.name}
       </span>
     </Link>
   );
 }
 
-// ─── Football Cup Engine ────────────────────────────────────────────────────
-
 type StandingRow = ReturnType<typeof computeStandings>[number];
 
-function FootballCupSection({ teams }: { teams: StandingRow[] }) {
-  const qualifiers = teams.slice(0, Math.min(4, teams.length));
-  const hasFourTeams = qualifiers.length >= 4;
-
-  return (
-    <section>
-      <SectionTitle icon={<Swords className="h-5 w-5" />} label="Cup Tournament" />
-      <div className="rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl p-5 space-y-4">
-        <p className="text-xs text-zinc-400 dark:text-zinc-500 font-medium uppercase tracking-wide">
-          Single-elimination · Top {qualifiers.length} from regular season
-        </p>
-
-        {hasFourTeams ? (
-          <div className="overflow-x-auto">
-            <div className="min-w-[480px] grid grid-cols-[1fr_60px_1fr_60px_1fr] items-center gap-0">
-              {/* Semis column */}
-              <div className="space-y-8">
-                <BracketMatchup
-                  teamA={{ name: qualifiers[0]?.team?.name ?? "—", seed: 1, color: qualifiers[0]?.team?.primary_color }}
-                  teamB={{ name: qualifiers[3]?.team?.name ?? "—", seed: 4, color: qualifiers[3]?.team?.primary_color }}
-                  label="Semi-final 1"
-                />
-                <BracketMatchup
-                  teamA={{ name: qualifiers[1]?.team?.name ?? "—", seed: 2, color: qualifiers[1]?.team?.primary_color }}
-                  teamB={{ name: qualifiers[2]?.team?.name ?? "—", seed: 3, color: qualifiers[2]?.team?.primary_color }}
-                  label="Semi-final 2"
-                />
-              </div>
-
-              {/* Connector arrows */}
-              <div className="flex flex-col items-center justify-center h-full gap-8 pt-8">
-                <BracketArrow />
-                <BracketArrow />
-              </div>
-
-              {/* Final column */}
-              <div className="flex items-center justify-center h-full">
-                <BracketMatchup
-                  teamA={{ name: "Winner SF1", seed: undefined }}
-                  teamB={{ name: "Winner SF2", seed: undefined }}
-                  label="Final"
-                  pending
-                />
-              </div>
-
-              <div className="flex items-center justify-center">
-                <BracketArrow />
-              </div>
-
-              {/* Champion */}
-              <div className="flex items-center justify-center">
-                <div className="text-center space-y-2">
-                  <div className="mx-auto h-14 w-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 grid place-items-center shadow-lg shadow-amber-500/30">
-                    <Trophy className="h-7 w-7 text-white" />
-                  </div>
-                  <p className="text-xs font-bold text-zinc-400 uppercase tracking-wide">Champion</p>
-                  <p className="text-sm font-black text-zinc-900 dark:text-white">TBD</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              Top teams will qualify once more matches are played.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {qualifiers.map((row, i) => (
-                <div
-                  key={row.team_id}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700"
-                >
-                  <span
-                    className="h-4 w-4 rounded-md shrink-0"
-                    style={{ background: row.team?.primary_color ?? "#52525b" }}
-                  />
-                  <span className="text-xs font-bold text-zinc-500">#{i + 1}</span>
-                  <span className="text-sm font-semibold text-zinc-900 dark:text-white">
-                    {row.team?.name}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-// ─── Basketball Playoffs Engine ──────────────────────────────────────────────
-
-function BasketballPlayoffsSection({ teams }: { teams: StandingRow[] }) {
-  const seeds = teams.slice(0, Math.min(4, teams.length));
-  const hasFourTeams = seeds.length >= 4;
-
+/** Basketball post-season: best-of-N series bracket with live series records. */
+function BasketballSeriesSection({ series, seasonId }: { series: PlayoffSeries[]; seasonId: string }) {
   return (
     <section>
       <SectionTitle icon={<Swords className="h-5 w-5" />} label="Post-Season Playoffs" />
       <div className="rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl p-5 space-y-4">
-        <p className="text-xs text-zinc-400 dark:text-zinc-500 font-medium uppercase tracking-wide">
-          NBA-style · Best of 3 · Top {seeds.length} from regular season
-        </p>
-
-        {hasFourTeams ? (
-          <div className="overflow-x-auto">
-            <div className="min-w-[480px] grid grid-cols-[1fr_60px_1fr_60px_1fr] items-center gap-0">
-              {/* Semis */}
-              <div className="space-y-8">
-                <BracketMatchup
-                  teamA={{ name: seeds[0]?.team?.name ?? "—", seed: 1, color: seeds[0]?.team?.primary_color }}
-                  teamB={{ name: seeds[3]?.team?.name ?? "—", seed: 4, color: seeds[3]?.team?.primary_color }}
-                  label="Semi-final 1"
-                  seriesLabel="Best of 3"
-                />
-                <BracketMatchup
-                  teamA={{ name: seeds[1]?.team?.name ?? "—", seed: 2, color: seeds[1]?.team?.primary_color }}
-                  teamB={{ name: seeds[2]?.team?.name ?? "—", seed: 3, color: seeds[2]?.team?.primary_color }}
-                  label="Semi-final 2"
-                  seriesLabel="Best of 3"
-                />
-              </div>
-
-              <div className="flex flex-col items-center justify-center h-full gap-8 pt-8">
-                <BracketArrow />
-                <BracketArrow />
-              </div>
-
-              {/* Finals */}
-              <div className="flex items-center justify-center h-full">
-                <BracketMatchup
-                  teamA={{ name: "Winner SF1", seed: undefined }}
-                  teamB={{ name: "Winner SF2", seed: undefined }}
-                  label="Championship"
-                  seriesLabel="Best of 3"
-                  pending
-                />
-              </div>
-
-              <div className="flex items-center justify-center">
-                <BracketArrow />
-              </div>
-
-              {/* Champion */}
-              <div className="flex items-center justify-center">
-                <div className="text-center space-y-2">
-                  <div className="mx-auto h-14 w-14 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 grid place-items-center shadow-lg shadow-amber-500/30">
-                    <Trophy className="h-7 w-7 text-white" />
-                  </div>
-                  <p className="text-xs font-bold text-zinc-400 uppercase tracking-wide">Champion</p>
-                  <p className="text-sm font-black text-zinc-900 dark:text-white">TBD</p>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              Top 4 teams will qualify for the playoffs once more games are played.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {seeds.map((row, i) => (
-                <div
-                  key={row.team_id}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700"
-                >
-                  <span
-                    className="h-4 w-4 rounded-md shrink-0"
-                    style={{ background: row.team?.primary_color ?? "#52525b" }}
-                  />
-                  <span className="text-xs font-bold text-zinc-500">#{i + 1}</span>
-                  <span className="text-sm font-semibold text-zinc-900 dark:text-white">
-                    {row.team?.name}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <p className="text-xs text-zinc-400 dark:text-zinc-500 font-medium uppercase tracking-wide">
+            Series-based · records are series wins
+          </p>
+          <Link
+            href={`/tournaments/${seasonId}`}
+            className="inline-flex items-center gap-1 text-xs font-bold text-fenrix-volt hover:underline"
+          >
+            Full bracket <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+        <BasketballSeriesBracket series={series} />
       </div>
     </section>
-  );
-}
-
-// ─── Shared Bracket Components ───────────────────────────────────────────────
-
-function BracketMatchup({
-  teamA,
-  teamB,
-  label,
-  seriesLabel,
-  pending,
-}: {
-  teamA: { name: string; seed?: number; color?: string | null };
-  teamB: { name: string; seed?: number; color?: string | null };
-  label: string;
-  seriesLabel?: string;
-  pending?: boolean;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 flex items-center gap-1.5">
-        {label}
-        {seriesLabel && (
-          <span className="px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-400 normal-case font-semibold tracking-normal">
-            {seriesLabel}
-          </span>
-        )}
-      </p>
-      <div
-        className={`rounded-2xl border divide-y overflow-hidden ${
-          pending
-            ? "border-zinc-200 dark:border-zinc-700 divide-zinc-100 dark:divide-zinc-800 opacity-60"
-            : "border-zinc-200 dark:border-zinc-700 divide-zinc-100 dark:divide-zinc-800"
-        }`}
-      >
-        <BracketTeamRow name={teamA.name} seed={teamA.seed} color={teamA.color} />
-        <BracketTeamRow name={teamB.name} seed={teamB.seed} color={teamB.color} />
-      </div>
-    </div>
-  );
-}
-
-function BracketTeamRow({
-  name,
-  seed,
-  color,
-}: {
-  name: string;
-  seed?: number;
-  color?: string | null;
-}) {
-  return (
-    <div className="flex items-center gap-2 px-3 py-2.5 bg-zinc-900">
-      {seed !== undefined && (
-        <span className="text-[10px] font-black text-zinc-400 w-3 shrink-0">{seed}</span>
-      )}
-      {color && (
-        <span
-          className="h-3 w-3 rounded-sm shrink-0"
-          style={{ background: color }}
-        />
-      )}
-      <span className="text-sm font-semibold text-zinc-900 dark:text-white truncate">{name}</span>
-    </div>
-  );
-}
-
-function BracketArrow() {
-  return (
-    <svg width="40" height="24" viewBox="0 0 40 24" fill="none" className="text-zinc-300 dark:text-zinc-600">
-      <path d="M0 12 H32 M32 12 L24 6 M32 12 L24 18" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 
@@ -616,28 +512,36 @@ function PageHeader({
   sport,
   season,
   activeSportSlug,
+  activeSeasonId,
   seasons,
 }: {
   sport: Sport;
   season?: Season;
   activeSportSlug: string;
+  activeSeasonId?: string;
   seasons: Season[];
 }) {
   return (
     <div className="space-y-3">
       <h1 className="flex items-center gap-2.5 text-3xl font-black tracking-tight text-white">
-        <SportIcon slug={sport.slug} className="h-7 w-7 text-vanguard-volt" />
+        <SportIcon slug={sport.slug} className="h-7 w-7 text-fenrix-volt" />
         {season?.name ?? "Standings"}
       </h1>
-      <LeagueTags mode="route" seasons={seasons} activeSportSlug={activeSportSlug} routeBase="/standings" />
+      <LeagueTags
+        mode="route"
+        seasons={seasons}
+        activeSportSlug={activeSportSlug}
+        activeSeasonId={activeSeasonId}
+        routeBase="/standings"
+      />
     </div>
   );
 }
 
 function FormBlock({ result, latest }: { result: FormResult; latest?: boolean }) {
   const styles: Record<FormResult, string> = {
-    W: "bg-vanguard-volt text-black shadow-sm shadow-vanguard-volt/50",
-    L: "bg-vanguard-crimson text-white shadow-sm shadow-vanguard-crimson/50",
+    W: "bg-fenrix-volt text-black shadow-sm shadow-fenrix-volt/50",
+    L: "bg-fenrix-crimson text-white shadow-sm shadow-fenrix-crimson/50",
     D: "bg-zinc-700 text-zinc-300",
   };
   return (
@@ -655,7 +559,7 @@ function FormBlock({ result, latest }: { result: FormResult; latest?: boolean })
 function SectionTitle({ icon, label }: { icon: React.ReactNode; label: string }) {
   return (
     <div className="flex items-center gap-2 mb-3 px-0.5">
-      <span className="text-vanguard-volt">{icon}</span>
+      <span className="text-fenrix-volt">{icon}</span>
       <h2 className="text-xl font-bold tracking-tight text-zinc-900 dark:text-white">{label}</h2>
     </div>
   );
@@ -664,7 +568,7 @@ function SectionTitle({ icon, label }: { icon: React.ReactNode; label: string })
 function EmptyState({ sport, message }: { sport: Sport; message: string }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl py-16 text-center">
-      <div className="mx-auto mb-3 grid place-items-center h-16 w-16 rounded-3xl bg-vanguard-volt/10 text-vanguard-volt">
+      <div className="mx-auto mb-3 grid place-items-center h-16 w-16 rounded-3xl bg-fenrix-volt/10 text-fenrix-volt">
         <SportIcon slug={sport.slug} className="h-8 w-8" />
       </div>
       <p className="font-medium text-zinc-500 dark:text-zinc-400">{message}</p>

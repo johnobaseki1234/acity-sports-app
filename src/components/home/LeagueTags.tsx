@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
@@ -26,12 +26,20 @@ type FilterProps = {
   seasons: Season[];
   basePath: string;
   activeSeasonId?: string;
+  /** Suppresses the "All" chip — for surfaces where mixing every league into
+   *  one aggregate view doesn't make sense (e.g. Stats/Leaders, where a
+   *  basketball board and a football board side by side is just noise).
+   *  Fixtures/Transfers keep "All" — a cross-league feed is genuinely useful
+   *  there. */
+  hideAll?: boolean;
 };
 
 type RouteProps = {
   mode: "route";
   seasons: Season[];
   activeSportSlug: string;
+  /** The specific league/season currently on screen — keeps two same-sport leagues from being conflated. */
+  activeSeasonId?: string;
   /** Path prefix a tag routes to, e.g. "/standings" → /standings/basketball. */
   routeBase: string;
 };
@@ -46,15 +54,19 @@ export function LeagueTags(props: FilterProps | RouteProps) {
     return (
       <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
         {tags.map((season) => {
-          const active = season.sport?.slug === props.activeSportSlug;
+          // Compare by season id (not just sport slug) so two same-sport leagues
+          // — e.g. ACBL and ABL, both basketball — never both light up as active.
+          const active = props.activeSeasonId
+            ? season.id === props.activeSeasonId
+            : season.sport?.slug === props.activeSportSlug;
           return (
             <Link
               key={season.id}
-              href={`${props.routeBase}/${season.sport?.slug}`}
+              href={`${props.routeBase}/${season.sport?.slug}?season=${season.id}`}
               className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-semibold transition-all duration-300 ${
                 active
-                  ? "bg-vanguard-volt text-black shadow-md shadow-vanguard-volt/25"
-                  : "glass text-zinc-300 hover:bg-white/5"
+                  ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
+                  : "glass text-zinc-200 hover:bg-white/5"
               }`}
             >
               <SportIcon slug={season.sport?.slug} className="h-4 w-4" strokeWidth={2.25} />
@@ -66,21 +78,23 @@ export function LeagueTags(props: FilterProps | RouteProps) {
     );
   }
 
-  const { basePath, activeSeasonId } = props;
+  const { basePath, activeSeasonId, hideAll } = props;
 
   return (
     <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
-      <Link
-        href={basePath}
-        className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-semibold transition-all duration-300 ${
-          !activeSeasonId
-            ? "bg-vanguard-volt text-black shadow-md shadow-vanguard-volt/25"
-            : "glass text-zinc-300 hover:bg-white/5"
-        }`}
-      >
-        <Sparkles className="h-4 w-4" strokeWidth={2.25} />
-        All
-      </Link>
+      {!hideAll && (
+        <Link
+          href={basePath}
+          className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-semibold transition-all duration-300 ${
+            !activeSeasonId
+              ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
+              : "glass text-zinc-300 hover:bg-white/5"
+          }`}
+        >
+          <Sparkles className="h-4 w-4" strokeWidth={2.25} />
+          All
+        </Link>
+      )}
       {tags.map((season) => {
         const active = activeSeasonId === season.id;
         return (
@@ -89,8 +103,8 @@ export function LeagueTags(props: FilterProps | RouteProps) {
             href={`${basePath}?league=${season.id}`}
             className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-semibold transition-all duration-300 ${
               active
-                ? "bg-vanguard-volt text-black shadow-md shadow-vanguard-volt/25"
-                : "glass text-zinc-300 hover:bg-white/5"
+                ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
+                : "glass text-zinc-200 hover:bg-white/5"
             }`}
           >
             <SportIcon slug={season.sport?.slug} className="h-4 w-4" strokeWidth={2.25} />

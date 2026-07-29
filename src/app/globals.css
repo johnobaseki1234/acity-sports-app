@@ -1,23 +1,42 @@
-@tailwind base;
+﻿@tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
-  /* Midnight Vanguard tokens (VANGUARD Charter) */
-  --vanguard-charcoal: #0D0E10;
-  --vanguard-volt: #CCFF00;
-  --vanguard-crimson: #E50914;
+  /* ─────────────────────────────────────────────────────────────
+     MIDNIGHT FENRIX — canonical design tokens (FENRIX Charter)
+     These are the ONLY colours permitted in the app shell. Any raw
+     Tailwind gray/slate/green/blue/yellow utility in a component is
+     a design-system violation and should be mapped back to a token
+     below. `zinc-*` is the sanctioned neutral ramp; `gray-*` is not.
+     ───────────────────────────────────────────────────────────── */
+  --fenrix-charcoal: #0D0E10;
+  --fenrix-volt: #CCFF00;
+  --fenrix-crimson: #E50914;
+
+  /* Structural neutrals. `--fenrix-line` is the real implementation of
+     the "zinc-850" hairline — that shade does not exist in Tailwind's
+     default ramp, so it is defined here once instead of being faked
+     with arbitrary values scattered through the components. */
+  --fenrix-line: #1B1D22;
+  --fenrix-line-soft: rgba(255, 255, 255, 0.08);
+  --fenrix-surface: rgba(24, 24, 27, 0.55);
+  --fenrix-surface-solid: #131417;
+
+  /* Secondary states only. Never compete with volt for primary emphasis. */
+  --fenrix-cyan: #22D3EE;
+  --fenrix-amber: #FBBF24;
 }
 
 @layer base {
   body {
-    @apply bg-vanguard-charcoal text-zinc-100 font-sans;
+    @apply bg-fenrix-charcoal text-zinc-100 font-sans;
   }
 }
 
 @layer components {
   .live-dot {
-    @apply inline-block w-2 h-2 rounded-full bg-vanguard-volt animate-pulse;
+    @apply inline-block w-2 h-2 rounded-full bg-fenrix-volt animate-pulse;
   }
 
   .score-card {
@@ -29,7 +48,7 @@
   }
 
   .sport-pill-active {
-    @apply bg-vanguard-volt text-black shadow-md shadow-vanguard-volt/25;
+    @apply bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25;
   }
 
   .sport-pill-inactive {
@@ -41,11 +60,11 @@
   }
 
   .btn-primary {
-    @apply bg-vanguard-volt text-black px-5 h-12 inline-flex items-center justify-center rounded-2xl font-semibold hover:bg-vanguard-volt/90 transition-all duration-300 active:scale-95;
+    @apply bg-fenrix-volt text-black px-5 h-12 inline-flex items-center justify-center rounded-2xl font-semibold hover:bg-fenrix-volt/90 transition-all duration-300 active:scale-95;
   }
 
   .btn-danger {
-    @apply bg-vanguard-crimson text-white px-5 h-12 inline-flex items-center justify-center rounded-2xl font-semibold hover:bg-vanguard-crimson/90 transition-all duration-300 active:scale-95;
+    @apply bg-fenrix-crimson text-white px-5 h-12 inline-flex items-center justify-center rounded-2xl font-semibold hover:bg-fenrix-crimson/90 transition-all duration-300 active:scale-95;
   }
 
   .btn-ghost {
@@ -53,11 +72,125 @@
   }
 
   .input {
-    @apply w-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-2xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-vanguard-volt focus:border-transparent transition;
+    @apply w-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-2xl px-4 py-2.5 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-fenrix-volt focus:border-transparent transition;
   }
 
   .label {
     @apply block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1.5;
+  }
+
+  /* ═══════════════════════════════════════════════════════════════
+     FENRIX PRIMITIVES
+     Single source of truth for surfaces, radii, padding scale and
+     tactile physics. Components compose these instead of restating
+     class soup — which is what let four different button dialects
+     drift into the codebase in the first place.
+     ═══════════════════════════════════════════════════════════════ */
+
+  /* ── Surfaces ─────────────────────────────────────────────── */
+  /* Recessed dark glassmorphic container. The ONLY card recipe. */
+  .fx-surface {
+    @apply rounded-2xl backdrop-blur-xl;
+    background-color: var(--fenrix-surface);
+    border: 1px solid var(--fenrix-line);
+  }
+  /* Opaque variant for sheets/modals that sit over a scrim. */
+  .fx-surface-solid {
+    @apply backdrop-blur-xl;
+    background-color: var(--fenrix-surface-solid);
+    border: 1px solid var(--fenrix-line);
+  }
+  /* Volt-tinted promotional / active surface. */
+  .fx-surface-volt {
+    @apply rounded-2xl bg-gradient-to-br from-fenrix-volt/10 to-transparent;
+    border: 1px solid rgb(204 255 0 / 0.25);
+  }
+
+  /* ── The Split Hairline Rule ──────────────────────────────── */
+  /* Structural dividers. Never use "|", "/" or "·" as a separator. */
+  .fx-rule-x {
+    @apply h-px w-full shrink-0;
+    background-color: var(--fenrix-line);
+  }
+  .fx-rule-y {
+    @apply w-px self-stretch shrink-0;
+    background-color: var(--fenrix-line);
+  }
+  /* Inline dot separator for metadata runs — a styled element, not a
+     text glyph, so it inherits spacing and can never wrap orphaned. */
+  .fx-dot {
+    @apply inline-block h-1 w-1 rounded-full align-middle shrink-0;
+    background-color: rgb(113 113 122 / 0.7);
+  }
+
+  /* ── Tactile feedback ─────────────────────────────────────── */
+  /* MANDATORY on every interactive element. Identical physics app-wide. */
+  .fx-tap {
+    @apply transform transition-all duration-150 cursor-pointer active:scale-95;
+    @apply disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100;
+  }
+  /* Reduced travel for controls under 40px, where 5% reads as jitter. */
+  .fx-tap-sm {
+    @apply transform transition-all duration-150 cursor-pointer active:scale-90;
+    @apply disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100;
+  }
+
+  /* ── Button scale ─────────────────────────────────────────── */
+  .fx-btn {
+    @apply inline-flex items-center justify-center gap-2 font-bold;
+    @apply transform transition-all duration-150 cursor-pointer active:scale-95;
+    @apply disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fenrix-volt/60;
+  }
+  .fx-btn-xs { @apply rounded-lg px-2.5 py-1 text-[11px]; }
+  .fx-btn-sm { @apply rounded-xl px-3 py-1.5 text-xs; }
+  .fx-btn-md { @apply rounded-2xl px-4 py-2.5 text-sm; }
+  .fx-btn-lg { @apply rounded-2xl px-6 py-3.5 text-base; }
+
+  /* ── Button intents ───────────────────────────────────────── */
+  .fx-btn-volt    { @apply bg-fenrix-volt text-black hover:bg-fenrix-volt/90 shadow-lg shadow-fenrix-volt/20; }
+  .fx-btn-crimson { @apply bg-fenrix-crimson text-white hover:bg-fenrix-crimson/90 shadow-lg shadow-fenrix-crimson/20; }
+  .fx-btn-neutral { @apply bg-white/5 text-zinc-200 hover:bg-white/10 hover:text-white; border: 1px solid var(--fenrix-line); }
+  .fx-btn-ghost   { @apply bg-transparent text-zinc-400 hover:bg-white/5 hover:text-white; }
+  /* Secondary "caution" intent — period/match transitions. Amber, never
+     yellow-400→amber-600 gradients, and never competing with volt. */
+  .fx-btn-amber   { @apply bg-amber-500 text-black hover:bg-amber-400 shadow-lg shadow-amber-500/20; }
+  /* Success confirmations inside scoring flows resolve to volt, not green. */
+  .fx-btn-cyan    { @apply bg-cyan-500 text-black hover:bg-cyan-400 shadow-lg shadow-cyan-500/20; }
+  .fx-btn-outline-volt {
+    @apply bg-fenrix-volt/[0.06] text-fenrix-volt hover:bg-fenrix-volt/15;
+    border: 1px solid rgb(204 255 0 / 0.3);
+  }
+
+  /* ── Icon affordances ─────────────────────────────────────── */
+  /* Square-ish icon chip. Boxy by design — never mix with rounded-full. */
+  .fx-chip {
+    @apply grid place-items-center h-9 w-9 shrink-0 rounded-xl bg-white/5;
+    border: 1px solid var(--fenrix-line-soft);
+  }
+  /* Indent that lines nested content up under a .fx-chip row's label.
+     Derived: chip 2.25rem (h-9) + gap-3 0.75rem + px-1 0.25rem = 3.25rem.
+     Defined once here so components never hand-measure it as pl-[52px]. */
+  .fx-row-indent { padding-left: 3.25rem; }
+
+  /* Icon-only tap target in a header/toolbar row. */
+  .fx-icon-btn {
+    @apply grid place-items-center h-10 w-10 shrink-0 rounded-xl text-zinc-400;
+    @apply hover:bg-white/5 hover:text-white;
+    @apply transform transition-all duration-150 cursor-pointer active:scale-95;
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fenrix-volt/60;
+  }
+
+  /* ── Typography ───────────────────────────────────────────── */
+  /* Header / status label. Bold uppercase tracking — the Fenrix voice. */
+  .fx-label     { @apply text-xs font-bold uppercase tracking-wider text-zinc-300; }
+  .fx-label-sm  { @apply text-[10px] font-bold uppercase tracking-wider text-zinc-500; }
+  /* Muted secondary metadata. */
+  .fx-meta      { @apply text-xs font-medium text-zinc-500; }
+  /* Badge / tag. */
+  .fx-badge {
+    @apply inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5;
+    @apply text-[10px] font-bold uppercase tracking-wider;
   }
 }
 
@@ -70,12 +203,12 @@
     display: none;
   }
 
-  /* Premium charcoal surfaces (Midnight Vanguard) */
+  /* Premium charcoal surfaces (Midnight Fenrix) */
   .glass {
     @apply bg-zinc-900/60 backdrop-blur-xl border border-white/10;
   }
   .glass-strong {
-    @apply bg-vanguard-charcoal/85 backdrop-blur-2xl border border-white/10;
+    @apply bg-fenrix-charcoal/85 backdrop-blur-2xl border border-white/10;
   }
 
   /* Subtle grid background */

@@ -1,14 +1,14 @@
 import { createClient } from "../supabase/client";
 
-const ALLOWED_BUCKETS = new Set(["team-logos", "player-photos"]);
+const ALLOWED_BUCKETS = new Set(["team-logos", "player-photos", "school-logos"]);
 
 /**
  * Uploads a file to a specific Supabase storage bucket
  * @param file The File object from an HTML input
- * @param bucket "team-logos" or "player-photos"
+ * @param bucket "team-logos", "player-photos", or "school-logos"
  * @returns The public URL of the uploaded image
  */
-export async function uploadImage(file: File, bucket: "team-logos" | "player-photos") {
+export async function uploadImage(file: File, bucket: "team-logos" | "player-photos" | "school-logos") {
   if (!ALLOWED_BUCKETS.has(bucket)) {
     throw new Error("Invalid upload bucket.");
   }

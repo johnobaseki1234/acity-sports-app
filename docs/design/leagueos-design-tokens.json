@@ -1,0 +1,138 @@
+{
+  "meta": {
+    "name": "LeagueOS Design Tokens",
+    "version": "0.1",
+    "date": "2026-07-02",
+    "status": "draft"
+  },
+  "color": {
+    "brand": {
+      "blue": "#1E3A5F",
+      "red": "#C0392B",
+      "gold": "#F39C12"
+    },
+    "ink": {
+      "950": "#09090B",
+      "900": "#18181B",
+      "800": "#27272A",
+      "700": "#3F3F46"
+    },
+    "paper": {
+      "50": "#FAFAFA",
+      "100": "#F4F4F5",
+      "200": "#E4E4E7"
+    },
+    "state": {
+      "live": "#EF4444",
+      "success": "#16A34A",
+      "warning": "#F59E0B",
+      "danger": "#DC2626",
+      "award": "#F39C12"
+    },
+    "sport": {
+      "football": {
+        "primary": "#15803D",
+        "secondary": "#22C55E"
+      },
+      "basketball": {
+        "primary": "#EA580C",
+        "secondary": "#2563EB"
+      },
+      "volleyball": {
+        "primary": "#7C3AED",
+        "secondary": "#06B6D4"
+      }
+    }
+  },
+  "typography": {
+    "fontFamily": {
+      "sans": "Inter, system-ui, sans-serif"
+    },
+    "scale": {
+      "display2xl": {
+        "fontSize": 64,
+        "lineHeight": 72,
+        "fontWeight": 800
+      },
+      "displayXl": {
+        "fontSize": 48,
+        "lineHeight": 56,
+        "fontWeight": 800
+      },
+      "displayLg": {
+        "fontSize": 36,
+        "lineHeight": 44,
+        "fontWeight": 800
+      },
+      "headingLg": {
+        "fontSize": 28,
+        "lineHeight": 36,
+        "fontWeight": 700
+      },
+      "headingMd": {
+        "fontSize": 22,
+        "lineHeight": 30,
+        "fontWeight": 700
+      },
+      "headingSm": {
+        "fontSize": 18,
+        "lineHeight": 26,
+        "fontWeight": 700
+      },
+      "bodyLg": {
+        "fontSize": 18,
+        "lineHeight": 28,
+        "fontWeight": 500
+      },
+      "bodyMd": {
+        "fontSize": 16,
+        "lineHeight": 24,
+        "fontWeight": 400
+      },
+      "bodySm": {
+        "fontSize": 14,
+        "lineHeight": 20,
+        "fontWeight": 400
+      },
+      "caption": {
+        "fontSize": 12,
+        "lineHeight": 16,
+        "fontWeight": 600
+      },
+      "micro": {
+        "fontSize": 11,
+        "lineHeight": 14,
+        "fontWeight": 700
+      }
+    }
+  },
+  "space": {
+    "1": 4,
+    "2": 8,
+    "3": 12,
+    "4": 16,
+    "5": 20,
+    "6": 24,
+    "8": 32,
+    "10": 40,
+    "12": 48,
+    "16": 64
+  },
+  "radius": {
+    "xs": 4,
+    "sm": 6,
+    "md": 8,
+    "lg": 12,
+    "full": 999
+  },
+  "motion": {
+    "duration": {
+      "press": 100,
+      "sheet": 220,
+      "timelineReveal": 260,
+      "scoreFlip": 320,
+      "goalOverlayMin": 900,
+      "goalOverlayMax": 1400
+    }
+  }
+}

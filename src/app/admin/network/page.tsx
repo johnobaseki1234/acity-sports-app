@@ -1,7 +1,10 @@
+﻿import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { Network } from "lucide-react";
+import { Network, Pencil } from "lucide-react";
 import type { School, Season, Sport } from "@/lib/supabase/types";
-import { NewSchoolForm, NewLeagueForm } from "@/components/admin/NetworkManagerForms";
+import { SchoolForm, NewLeagueForm } from "@/components/admin/NetworkManagerForms";
+import { AdminRowActions } from "@/components/admin/AdminRowActions";
+import { setSchoolHidden, deleteSchool } from "./actions";
 
 export default async function NetworkManagerPage() {
   const supabase = await createClient();
@@ -18,7 +21,7 @@ export default async function NetworkManagerPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-2.5">
-        <Network className="h-7 w-7 text-vanguard-volt" strokeWidth={2} />
+        <Network className="h-7 w-7 text-fenrix-volt" strokeWidth={2} />
         <h1 className="text-4xl font-black tracking-tight text-zinc-900 dark:text-white">Network Manager</h1>
       </div>
       <p className="text-sm text-zinc-500 dark:text-zinc-400 -mt-4">
@@ -27,7 +30,7 @@ export default async function NetworkManagerPage() {
       </p>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <NewSchoolForm />
+        <SchoolForm />
         <NewLeagueForm schools={schoolList} sports={(sports ?? []) as Sport[]} />
       </div>
 
@@ -41,13 +44,43 @@ export default async function NetworkManagerPage() {
             return (
               <div key={school.id} className="px-5 py-4">
                 <div className="flex items-center gap-2.5 mb-2">
-                  <span
-                    className="grid place-items-center h-6 w-6 rounded-lg text-[9px] font-black text-white shrink-0"
-                    style={{ background: school.primary_color }}
-                  >
-                    {school.short_name}
-                  </span>
+                  {school.logo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={school.logo_url}
+                      alt=""
+                      className="h-6 w-6 shrink-0 rounded-lg object-contain bg-white/5 border border-zinc-200 dark:border-white/10"
+                    />
+                  ) : (
+                    <span
+                      className="grid place-items-center h-6 w-6 rounded-lg text-[9px] font-black text-white shrink-0"
+                      style={{ background: school.primary_color }}
+                    >
+                      {school.short_name}
+                    </span>
+                  )}
                   <span className="font-bold text-sm text-zinc-900 dark:text-white">{school.name}</span>
+                  {school.is_active === false && (
+                    <span className="text-[10px] font-bold uppercase bg-amber-400/10 text-amber-500 border border-amber-400/25 px-1.5 py-0.5 rounded-full">
+                      Hidden
+                    </span>
+                  )}
+                  <div className="ml-auto flex items-center gap-2">
+                    <Link
+                      href={`/admin/network/schools/${school.id}`}
+                      className="text-zinc-400 hover:text-fenrix-volt transition"
+                      aria-label={`Edit ${school.name}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Link>
+                    <AdminRowActions
+                      id={school.id}
+                      isHidden={school.is_active === false}
+                      onToggle={setSchoolHidden}
+                      onDelete={deleteSchool}
+                      entityLabel="school"
+                    />
+                  </div>
                 </div>
                 {schoolSeasons.length === 0 ? (
                   <p className="text-xs text-zinc-400 pl-8">No leagues yet</p>
@@ -58,7 +91,7 @@ export default async function NetworkManagerPage() {
                         key={season.id}
                         className={`text-xs font-bold px-2 py-1 rounded-lg border ${
                           season.is_active
-                            ? "bg-vanguard-volt/10 text-vanguard-volt border-vanguard-volt/25"
+                            ? "bg-fenrix-volt/10 text-fenrix-volt border-fenrix-volt/25"
                             : "bg-zinc-100 dark:bg-zinc-800 text-zinc-500 border-zinc-200 dark:border-zinc-700"
                         }`}
                       >

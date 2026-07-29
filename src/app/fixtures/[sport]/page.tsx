@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/match";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { LeagueTags } from "@/components/home/LeagueTags";
-import { getActiveSeasons } from "@/lib/utils/leagues";
+import { getActiveSeasons, isSeasonLive } from "@/lib/utils/leagues";
 import type { Match, Season, Sport, Team } from "@/lib/supabase/types";
 
 const MATCH_SELECT = `
@@ -26,26 +25,39 @@ export default async function FixturesPage({
   searchParams,
 }: {
   params: Promise<{ sport: string }>;
-  searchParams: Promise<{ status?: string; team?: string }>;
+  searchParams: Promise<{ status?: string; team?: string; season?: string }>;
 }) {
   const [{ sport: sportSlug }, filters] = await Promise.all([params, searchParams]);
+  const requestedSeasonId = filters.season;
   const supabase = await createClient();
 
   const [{ data: sport }, allSeasons] = await Promise.all([
     supabase.from("sports").select("*").eq("slug", sportSlug).single(),
-    getActiveSeasons(supabase),
+    // Tournament games still show up in Fixtures — only the league picker/standings hide them.
+    getActiveSeasons(supabase, { includeTournaments: true }),
   ]);
 
-  if (!sport) notFound();
+  if (!sport) {
+    return (
+      <div className="space-y-5">
+        <h1 className="text-3xl font-black tracking-tight text-white">Fixtures</h1>
+        <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-3xl py-16 text-center shadow-lg">
+          <p className="font-medium text-zinc-500 dark:text-zinc-400">This sport is not yet configured in the system.</p>
+        </div>
+      </div>
+    );
+  }
 
-  const { data: season } = await supabase
+  const { data: activeSeasonsRaw } = await supabase
     .from("seasons")
     .select("*, sport:sports(*)")
     .eq("sport_id", sport.id)
     .eq("is_active", true)
-    .single();
+    .order("start_date", { ascending: false });
 
-  if (!season) {
+  const activeSeasons = ((activeSeasonsRaw ?? []) as Season[]).filter(isSeasonLive);
+
+  if (activeSeasons.length === 0) {
     return (
       <div className="space-y-5">
         <PageHeader sport={sport as Sport} activeSportSlug={sportSlug} seasons={allSeasons} />
@@ -53,6 +65,11 @@ export default async function FixturesPage({
       </div>
     );
   }
+
+  // Honor the specific league tapped so two same-sport leagues (e.g. ACFL and
+  // another football league) never get conflated; fall back to the most
+  // recently started league when no specific one was requested.
+  const season = activeSeasons.find((s) => s.id === requestedSeasonId) ?? activeSeasons[0];
 
   const [{ data: seasonTeams }, { data: matches }] = await Promise.all([
     supabase
@@ -63,7 +80,7 @@ export default async function FixturesPage({
       .from("matches")
       .select(MATCH_SELECT)
       .eq("season_id", season.id)
-      .order("scheduled_at", { ascending: true }),
+      .order("scheduled_at", { ascending: false }),
   ]);
 
   const teams = (seasonTeams ?? []).map((row) => row.team).filter(Boolean) as unknown as Team[];
@@ -93,12 +110,12 @@ export default async function FixturesPage({
   return (
     <div className="space-y-5">
       {/* Tier 1: League Tags + Page Title */}
-      <PageHeader sport={sport as Sport} season={season as Season} activeSportSlug={sportSlug} seasons={allSeasons} />
+      <PageHeader sport={sport as Sport} season={season as Season} activeSportSlug={sportSlug} activeSeasonId={season.id} seasons={allSeasons} />
 
       {/* Tier 2: Status Pills */}
       <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
         {STATUS_FILTERS.map(({ label, value }) => {
-          const href = buildHref(sportSlug, value === "all" ? undefined : value, selectedTeam === "all" ? undefined : selectedTeam);
+          const href = buildHref(sportSlug, season.id, value === "all" ? undefined : value, selectedTeam === "all" ? undefined : selectedTeam);
           return (
             <FilterLink
               key={value}
@@ -115,14 +132,14 @@ export default async function FixturesPage({
         <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
           <FilterLink
             label="All Teams"
-            href={buildHref(sportSlug, selectedStatus === "all" ? undefined : selectedStatus, undefined)}
+            href={buildHref(sportSlug, season.id, selectedStatus === "all" ? undefined : selectedStatus, undefined)}
             active={selectedTeam === "all"}
           />
           {teams.map((team) => (
             <FilterLink
               key={team.id}
               label={team.short_name}
-              href={buildHref(sportSlug, selectedStatus === "all" ? undefined : selectedStatus, team.id)}
+              href={buildHref(sportSlug, season.id, selectedStatus === "all" ? undefined : selectedStatus, team.id)}
               active={selectedTeam === team.id}
             />
           ))}
@@ -152,32 +169,40 @@ export default async function FixturesPage({
   );
 }
 
-function buildHref(sportSlug: string, status?: string, team?: string) {
+function buildHref(sportSlug: string, seasonId: string, status?: string, team?: string) {
   const p = new URLSearchParams();
+  p.set("season", seasonId);
   if (status) p.set("status", status);
   if (team) p.set("team", team);
-  const qs = p.toString();
-  return `/fixtures/${sportSlug}${qs ? `?${qs}` : ""}`;
+  return `/fixtures/${sportSlug}?${p.toString()}`;
 }
 
 function PageHeader({
   sport,
   season,
   activeSportSlug,
+  activeSeasonId,
   seasons,
 }: {
   sport: Sport;
   season?: Season;
   activeSportSlug: string;
+  activeSeasonId?: string;
   seasons: Season[];
 }) {
   return (
     <div className="space-y-3">
       <h1 className="flex items-center gap-2.5 text-3xl font-black tracking-tight text-white">
-        <SportIcon slug={sport.slug} className="h-7 w-7 text-vanguard-volt" />
+        <SportIcon slug={sport.slug} className="h-7 w-7 text-fenrix-volt" />
         {season?.name ?? "Fixtures"}
       </h1>
-      <LeagueTags mode="route" seasons={seasons} activeSportSlug={activeSportSlug} routeBase="/fixtures" />
+      <LeagueTags
+        mode="route"
+        seasons={seasons}
+        activeSportSlug={activeSportSlug}
+        activeSeasonId={activeSeasonId}
+        routeBase="/fixtures"
+      />
     </div>
   );
 }
@@ -214,7 +239,7 @@ function FilterLink({ label, href, active }: { label: string; href: string; acti
       href={href}
       className={`shrink-0 px-4 py-2 rounded-full text-sm font-semibold transition-all duration-300 ${
         active
-          ? "bg-vanguard-volt text-black shadow-md shadow-vanguard-volt/25"
+          ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
           : "bg-white/70 dark:bg-zinc-800/70 border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800"
       }`}
     >
@@ -226,7 +251,7 @@ function FilterLink({ label, href, active }: { label: string; href: string; acti
 function SportEmptyState({ sport, message }: { sport: Sport; message: string }) {
   return (
     <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-3xl py-16 text-center shadow-lg">
-      <div className="mx-auto mb-3 grid place-items-center h-16 w-16 rounded-3xl bg-vanguard-volt/10 text-vanguard-volt">
+      <div className="mx-auto mb-3 grid place-items-center h-16 w-16 rounded-3xl bg-fenrix-volt/10 text-fenrix-volt">
         <SportIcon slug={sport.slug} className="h-8 w-8" />
       </div>
       <p className="font-medium text-zinc-500 dark:text-zinc-400">{message}</p>

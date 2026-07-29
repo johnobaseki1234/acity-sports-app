@@ -1,21 +1,195 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import { SeasonForm } from "@/components/admin/SeasonForm";
-import type { Season, Sport } from "@/lib/supabase/types";
+import { FootballCompetitionPanel, type StageTeam } from "@/components/admin/FootballCompetitionPanel";
+import { LeagueFixturesCard } from "@/components/admin/LeagueFixturesCard";
+import { GroupStagePanel } from "@/components/admin/GroupStagePanel";
+import { StartNextSeasonPanel } from "@/components/admin/StartNextSeasonPanel";
+import { computeStandings } from "@/lib/utils/standings";
+import type { Match, School, Season, Sport, Team } from "@/lib/supabase/types";
+
+function firstOf<T>(v: T | T[] | null | undefined): T | undefined {
+  return Array.isArray(v) ? v[0] : v ?? undefined;
+}
+
+/** Winner team of a season's decisive finished match (cup final / super cup). */
+async function finishedWinnerName(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  seasonId: string,
+  fromBracketFinal: boolean
+): Promise<string | null> {
+  if (fromBracketFinal) {
+    const { data: nodes } = await supabase
+      .from("tournament_nodes")
+      .select("round_number, match:matches(status, home_team_id, away_team_id, home_score, away_score, home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name))")
+      .eq("season_id", seasonId)
+      .order("round_number", { ascending: false })
+      .limit(1);
+    const m = firstOf((nodes ?? [])[0]?.match as Record<string, unknown> | Record<string, unknown>[] | undefined);
+    if (!m || m.status !== "finished") return null;
+    const home = firstOf(m.home_team as { name: string } | { name: string }[])?.name ?? null;
+    const away = firstOf(m.away_team as { name: string } | { name: string }[])?.name ?? null;
+    return (m.home_score as number) > (m.away_score as number) ? home : away;
+  }
+  const { data: matches } = await supabase
+    .from("matches")
+    .select("status, home_score, away_score, home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name)")
+    .eq("season_id", seasonId)
+    .eq("status", "finished")
+    .limit(1);
+  const m = (matches ?? [])[0];
+  if (!m) return null;
+  const home = firstOf(m.home_team as { name: string } | { name: string }[])?.name ?? null;
+  const away = firstOf(m.away_team as { name: string } | { name: string }[])?.name ?? null;
+  return m.home_score > m.away_score ? home : away;
+}
 
 export default async function EditSeasonPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: season }, { data: sports }] = await Promise.all([
+  const [{ data: season }, { data: sports }, { data: schools }] = await Promise.all([
     supabase.from("seasons").select("*, sport:sports(*)").eq("id", id).single(),
     supabase.from("sports").select("*").order("name"),
+    supabase.from("schools").select("*").order("name"),
   ]);
   if (!season) notFound();
+  const typed = season as Season & { sport?: Sport };
+  const isLeague = !typed.is_tournament && !typed.is_friendlies;
+  const isFootballLeague = typed.sport?.slug === "football" && isLeague;
+  // Basketball leagues get the schedule generator on its own — the cup/Super Cup
+  // stages below are football-specific competition lineage, and basketball's
+  // post-season runs through the separate best-of-N playoff series engine.
+  const isBasketballLeague = typed.sport?.slug === "basketball" && isLeague;
+
+  let panel: React.ReactNode = null;
+
+  // FA Cup — group-stage draw, pooled from the parent league's teams.
+  if (typed.competition_kind === "fa_cup") {
+    const [{ data: cupRows }, { data: poolRows }, { data: cupMatches }] = await Promise.all([
+      supabase.from("season_teams").select("group_label, team:teams(id, name, short_name)").eq("season_id", id),
+      typed.parent_season_id
+        ? supabase.from("season_teams").select("team:teams(id, is_active)").eq("season_id", typed.parent_season_id)
+        : Promise.resolve({ data: [] as unknown[] }),
+      supabase.from("matches").select("id, status").eq("season_id", id),
+    ]);
+
+    const byGroup = new Map<string, { id: string; name: string; short_name: string }[]>();
+    for (const r of (cupRows ?? []) as { group_label: string | null; team: unknown }[]) {
+      const t = firstOf(r.team as { id: string; name: string; short_name: string } | { id: string; name: string; short_name: string }[]);
+      if (!t || !r.group_label) continue;
+      if (!byGroup.has(r.group_label)) byGroup.set(r.group_label, []);
+      byGroup.get(r.group_label)!.push(t);
+    }
+    const groups = [...byGroup.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([label, teams]) => ({ label, teams }));
+
+    const poolSize = (poolRows ?? [])
+      .map((r) => firstOf((r as { team: unknown }).team as { is_active: boolean } | { is_active: boolean }[]))
+      .filter((t) => !!t && t.is_active !== false).length;
+    const playedCount = ((cupMatches ?? []) as { status: string }[]).filter((m) => m.status !== "scheduled").length;
+
+    panel = (
+      <div className="mt-10">
+        <GroupStagePanel
+          seasonId={id}
+          poolSize={poolSize}
+          groups={groups}
+          locked={playedCount > 0}
+          lockedReason={`${playedCount} group game(s) already played — the draw is locked.`}
+        />
+      </div>
+    );
+  }
+
+  if (isBasketballLeague) {
+    const { data: teamRows } = await supabase
+      .from("season_teams")
+      .select("team:teams(*)")
+      .eq("season_id", id);
+    const teamCount = (teamRows ?? [])
+      .map((r) => firstOf(r.team as Team | Team[]))
+      .filter((t): t is Team => !!t && t.is_active !== false).length;
+
+    panel = (
+      <div className="mt-10">
+        <LeagueFixturesCard seasonId={id} teamCount={teamCount} standalone />
+      </div>
+    );
+  }
+
+  if (isFootballLeague) {
+    const [{ data: teamRows }, { data: matchRows }] = await Promise.all([
+      supabase.from("season_teams").select("team:teams(*)").eq("season_id", id),
+      supabase.from("matches").select("*").eq("season_id", id).neq("match_type", "friendly").is("playoff_series_id", null),
+    ]);
+    const teams = (teamRows ?? [])
+      .map((r) => firstOf(r.team as Team | Team[]))
+      .filter((t): t is Team => !!t && t.is_active !== false);
+    const table = computeStandings({ teams, matches: (matchRows ?? []) as Match[], season: typed });
+    const asStage = (teamId: string): StageTeam | null => {
+      const t = teams.find((x) => x.id === teamId);
+      return t ? { id: t.id, name: t.name, short_name: t.short_name } : null;
+    };
+    const qualified = table.slice(0, 4).map((r) => asStage(r.team_id)).filter((t): t is StageTeam => !!t);
+    const eliminated = table.slice(4, 6).map((r) => asStage(r.team_id)).filter((t): t is StageTeam => !!t);
+
+    const [{ data: cup }, { data: superRow }] = await Promise.all([
+      supabase.from("seasons").select("id").eq("parent_season_id", id).eq("competition_kind", "cup").maybeSingle(),
+      supabase.from("seasons").select("id").eq("parent_season_id", id).eq("competition_kind", "super_cup").maybeSingle(),
+    ]);
+
+    const cupChampionName = cup?.id ? await finishedWinnerName(supabase, cup.id, true) : null;
+
+    let superParticipants: { a: string; b: string } | null = null;
+    let superChampionName: string | null = null;
+    if (superRow?.id) {
+      const { data: sm } = await supabase
+        .from("matches")
+        .select("status, home_score, away_score, home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name)")
+        .eq("season_id", superRow.id)
+        .limit(1);
+      const m = (sm ?? [])[0];
+      if (m) {
+        const home = firstOf(m.home_team as { name: string } | { name: string }[])?.name ?? "?";
+        const away = firstOf(m.away_team as { name: string } | { name: string }[])?.name ?? "?";
+        superParticipants = { a: home, b: away };
+        if (m.status === "finished") superChampionName = m.home_score > m.away_score ? home : away;
+      }
+    }
+
+    panel = (
+      <div className="mt-10">
+        <FootballCompetitionPanel
+          leagueSeasonId={id}
+          leagueName={typed.name}
+          teamCount={teams.length}
+          qualified={qualified}
+          eliminated={eliminated}
+          cupSeasonId={cup?.id ?? null}
+          cupChampionName={cupChampionName}
+          superSeasonId={superRow?.id ?? null}
+          superParticipants={superParticipants}
+          superChampionName={superChampionName}
+        />
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-lg">
+    <div className="max-w-2xl">
       <h1 className="text-2xl font-bold mb-6">Edit Season</h1>
-      <SeasonForm season={season as Season} sports={(sports ?? []) as Sport[]} />
+      <div className="max-w-lg">
+        <SeasonForm season={typed} sports={(sports ?? []) as Sport[]} schools={(schools ?? []) as School[]} />
+      </div>
+      {panel}
+      {/* Any real league (any sport, any school) can roll forward into a new
+          season — not just the ones with a football-style cup/CL lineage. */}
+      {isLeague && (
+        <div className="mt-10">
+          <StartNextSeasonPanel seasonId={id} seasonName={typed.name} />
+        </div>
+      )}
     </div>
   );
 }

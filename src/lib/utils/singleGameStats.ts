@@ -20,11 +20,21 @@ export type SingleGameStats = {
   reboundsOff: number;
   reboundsDef: number;
   reboundsUnclassified: number; // legacy "rebound" events logged before the O/D split
+  turnovers: number;
   // Football (ACFL) box-score telemetry.
   shots: number;
   shotsOnTarget: number;
+  /** Attempts stopped by an outfield defender before reaching the keeper.
+   *  Counted as a shot, but NOT as a shot on target. */
+  shotsBlocked: number;
+  shotsOffTarget: number;
   tackles: number;
   interceptions: number;
+  clearances: number;
+  // Card counts kept separate from `fouls`, which pools basketball's foul
+  // events with football's cards — the rating engine weights them differently.
+  yellowCards: number;
+  redCards: number;
 };
 
 export const FOUL_EVENT_TYPES = ["foul", "technical_foul", "yellow_card", "red_card"];
@@ -58,10 +68,16 @@ export const EMPTY_GAME_STATS: SingleGameStats = {
   reboundsOff: 0,
   reboundsDef: 0,
   reboundsUnclassified: 0,
+  turnovers: 0,
   shots: 0,
   shotsOnTarget: 0,
+  shotsBlocked: 0,
+  shotsOffTarget: 0,
   tackles: 0,
   interceptions: 0,
+  clearances: 0,
+  yellowCards: 0,
+  redCards: 0,
 };
 
 export function computeSingleGameStats(
@@ -72,14 +88,18 @@ export function computeSingleGameStats(
   const stats: SingleGameStats = { ...EMPTY_GAME_STATS };
 
   for (const ev of events) {
+    if (ev.voided_at) continue; // voided ledger rows never count
     if (ev.assist_player_id === playerId) stats.assists++;
     if (ev.player_id !== playerId) continue;
 
-    stats.score += scoreValueFor(sport, ev.event_type);
+    // Own goals put the ball in the scorer's own net — the point goes to the
+    // opponent's total, so it's never counted as this player's personal goal.
+    if (ev.event_type !== "own_goal") stats.score += scoreValueFor(sport, ev.event_type);
     if (ev.event_type === "assist") stats.assists++;
     if (ev.event_type === "block") stats.blocks++;
     if (ev.event_type === "steal") stats.steals++;
     if (ev.event_type === "save") stats.saves++;
+    if (ev.event_type === "turnover") stats.turnovers++;
     if (FOUL_EVENT_TYPES.includes(ev.event_type)) stats.fouls++;
 
     switch (ev.event_type) {
@@ -116,18 +136,50 @@ export function computeSingleGameStats(
       case "rebound":
         stats.reboundsUnclassified++;
         break;
+      // A converted chance is itself a shot that hit the target, so a goal
+      // counts toward Shots and Shots on Target as well as the goal tally.
+      // `own_goal` is deliberately absent — it is never the scorer's attempt.
+      case "goal":
+      case "penalty_scored":
+        stats.shots++;
+        stats.shotsOnTarget++;
+        break;
       case "shot_on_target":
         stats.shots++;
         stats.shotsOnTarget++;
         break;
+      // "shot" is legacy; the console now logs shot_missed for off-target.
       case "shot":
+      case "shot_missed":
+      case "penalty_miss":
+      case "penalty_missed":
         stats.shots++;
+        stats.shotsOffTarget++;
         break;
+      // Stopped by an outfield defender: a shot, but it never tested the
+      // keeper, so by convention it is NOT a shot on target. Recorded against
+      // the SHOOTER — the blocking defender is not credited here, and this is
+      // never a tackle or an interception.
+      case "shot_blocked":
+        stats.shots++;
+        stats.shotsBlocked++;
+        break;
+      // "tackle_won" is legacy; the live event config writes "tackle".
+      case "tackle":
       case "tackle_won":
         stats.tackles++;
         break;
       case "interception":
         stats.interceptions++;
+        break;
+      case "clearance":
+        stats.clearances++;
+        break;
+      case "yellow_card":
+        stats.yellowCards++;
+        break;
+      case "red_card":
+        stats.redCards++;
         break;
     }
   }
@@ -152,7 +204,7 @@ export function pct(made: number, attempted: number): number {
 export type ZoneTally = { made: number; attempts: number };
 
 /** Minimal event shape the zone reader needs — works for live match rows and season history alike. */
-export type ZoneEvent = Pick<MatchEvent, "player_id" | "event_type" | "details">;
+export type ZoneEvent = Pick<MatchEvent, "player_id" | "event_type" | "details" | "voided_at">;
 
 export function computeZoneTelemetry(
   playerId: string,
@@ -161,6 +213,7 @@ export function computeZoneTelemetry(
   const tallies: ZoneTally[] = Array.from({ length: ZONE_COUNT }, () => ({ made: 0, attempts: 0 }));
 
   for (const ev of events) {
+    if (ev.voided_at) continue;
     if (ev.player_id !== playerId) continue;
     const zone = (ev.details as { zone?: number } | null)?.zone;
     if (zone === undefined || zone === null || zone < 0 || zone >= ZONE_COUNT) continue;

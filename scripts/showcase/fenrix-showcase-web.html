@@ -1,0 +1,1054 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Fenrix — 3D Product Showcase</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { display: block; }
+  #hud {
+    position: fixed; left: 16px; bottom: 14px; z-index: 10;
+    font: 600 11px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+    color: #CCFF00; letter-spacing: 0.08em; text-transform: uppercase;
+    pointer-events: none; user-select: none; opacity: 0.85;
+  }
+  #hud .dim { color: #8A95A5; }
+  #quality-toggle {
+    position: fixed; right: 16px; bottom: 14px; z-index: 10;
+    font: 700 11px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: #CCFF00; background: rgba(204,255,0,0.08);
+    border: 1px solid rgba(204,255,0,0.4); border-radius: 6px;
+    padding: 8px 12px; cursor: pointer; user-select: none;
+    transition: background 0.15s ease, transform 0.1s ease;
+  }
+  #quality-toggle:hover { background: rgba(204,255,0,0.16); }
+  #quality-toggle:active { transform: scale(0.96); }
+  #quality-toggle.quick { color: #8A95A5; border-color: rgba(138,149,165,0.5); background: rgba(138,149,165,0.08); }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="hud"><span id="hud-t">t=0.00s</span> <span class="dim">·</span> <span id="hud-phase">MACRO EDGE SWEEP</span> <span class="dim">· 10s infinite loop · click to restart</span></div>
+<button id="quality-toggle" type="button">Quick: Off</button>
+<script type="module">
+/* ====================================================================
+   FENRIX — THE COLLEGIATE SPORTS OS · 5s CINEMATIC PRODUCT SHOWCASE
+   Unified 3D Product Media Production Engine — Three.js WebGL build
+   ==================================================================== */
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ====================================================================
+   PHASE 1 — ENVIRONMENT SETUP, LIGHTING VECTORS, MATERIAL DEFINITIONS
+   ==================================================================== */
+
+const VOLT     = 0xCCFF00;   // Fenrix volt green (key accent)
+const SLATE    = 0x8A95A5;   // tactical slate fill
+const CHARCOAL = 0x121416;   // chassis base color
+
+// --- Renderer -------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: true   // enables pixel-sample verification
+});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+// --- Scene: absolute pitch-black cosmic void -------------------------
+// CHROMA_BG flips the void to #00FF00 for chroma-key recording pipelines.
+// Default stays black (inherited from the original film): the UI's volt
+// green accents sit dangerously close to key green and would be eaten by
+// a keyer, whereas black composites cleanly via screen/luma blending.
+const CHROMA_BG = false;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(CHROMA_BG ? 0x00FF00 : 0x000000);
+
+// Neutral studio IBL so the metallic clearcoat has something to reflect;
+// kept low so the three-point rig dominates the read.
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+// --- Camera: 35mm-equivalent cinematic lens --------------------------
+const camera = new THREE.PerspectiveCamera(37.8, window.innerWidth / window.innerHeight, 0.01, 100);
+camera.position.set(-0.6, 0.9, 0.2);
+
+// --- Lighting rig ----------------------------------------------------
+// Key Light — "The Volt Flare": aggressive neon spot onto the left chamfer.
+const keyLight = new THREE.SpotLight(VOLT, 60, 0, 0.55, 0.65, 2);
+keyLight.position.set(-2.5, 1.5, 3.0);
+keyLight.target.position.set(-0.5, 0.3, 0.05);
+scene.add(keyLight, keyLight.target);
+
+// Fill Light — "The Tactical Slate": cold, low, reveals form without flattening.
+const fillLight = new THREE.DirectionalLight(SLATE, 0.35);
+fillLight.position.set(3.0, -1.0, 1.5);
+fillLight.target.position.set(0, 0, 0);
+scene.add(fillLight, fillLight.target);
+
+// Rim Light — "The Silhouette Popper": ultra-narrow white beam from dead behind.
+const rimLight = new THREE.SpotLight(0xFFFFFF, 90, 0, 0.28, 0.4, 2);
+rimLight.position.set(0, 0, -3.0);
+rimLight.target.position.set(0, 0, 0);
+scene.add(rimLight, rimLight.target);
+
+// Volt spill — ignites during the telemetry freeze-frame, washing the
+// chassis lip in emissive green bloom. Intensity is animated in Phase 3.
+const voltSpill = new THREE.PointLight(VOLT, 0, 2.5, 2);
+voltSpill.position.set(0, 0, 0.5);
+scene.add(voltSpill);
+
+// --- PBR material definitions ----------------------------------------
+const chassisMaterial = new THREE.MeshPhysicalMaterial({
+  color: CHARCOAL,
+  metalness: 0.92,
+  roughness: 0.38,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.1,
+  envMapIntensity: 0.4
+});
+
+const glassMaterial = new THREE.MeshPhysicalMaterial({
+  color: 0xffffff,
+  transmission: 0.95,
+  roughness: 0.04,
+  ior: 1.52,
+  thickness: 0.01,
+  envMapIntensity: 0.9
+});
+
+/* ====================================================================
+   PHASE 2 — MESH GENERATION AND UV MAPPING ARRAYS
+   ==================================================================== */
+
+// --- Geometry helpers -------------------------------------------------
+function roundedRectShape(w, h, r) {
+  const s = new THREE.Shape();
+  const x = -w / 2, y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.absarc(x + w - r, y + r, r, -Math.PI / 2, 0, false);
+  s.lineTo(x + w, y + h - r);
+  s.absarc(x + w - r, y + h - r, r, 0, Math.PI / 2, false);
+  s.lineTo(x + r, y + h);
+  s.absarc(x + r, y + h - r, r, Math.PI / 2, Math.PI, false);
+  s.lineTo(x, y + r);
+  s.absarc(x + r, y + r, r, Math.PI, Math.PI * 1.5, false);
+  return s;
+}
+
+// ShapeGeometry emits UVs in shape-space units, not 0..1 — remap so the
+// composited screen canvas maps edge-to-edge across the display cutout.
+function remapUVs(geom, w, h) {
+  const uv = geom.attributes.uv;
+  const pos = geom.attributes.position;
+  for (let i = 0; i < uv.count; i++) {
+    uv.setXY(i, pos.getX(i) / w + 0.5, pos.getY(i) / h + 0.5);
+  }
+  uv.needsUpdate = true;
+}
+
+// --- Chassis: 1.0 × 2.15 × 0.08, corner r=0.12, chamfered bevel edges --
+// Bevel grows the profile by bevelSize per side, so the base shape is
+// shrunk to keep the outer envelope exactly on spec.
+const BEV = 0.008;
+const chassisShape = roundedRectShape(1.0 - 2 * BEV, 2.15 - 2 * BEV, 0.12 - BEV);
+const chassisGeom = new THREE.ExtrudeGeometry(chassisShape, {
+  depth: 0.08 - 2 * BEV,
+  bevelEnabled: true,
+  bevelThickness: BEV,
+  bevelSize: BEV,
+  bevelSegments: 4,
+  curveSegments: 24
+});
+chassisGeom.center();  // front face lands at z = +0.04
+const device = new THREE.Group();
+const chassis = new THREE.Mesh(chassisGeom, chassisMaterial);
+device.add(chassis);
+
+// --- Screen stack (bezel 0.035 → display cutout 0.93 × 2.08) ----------
+const SCREEN_W = 1.0 - 2 * 0.035;
+const SCREEN_H = 2.15 - 2 * 0.035;
+const screenShape = roundedRectShape(SCREEN_W, SCREEN_H, 0.085);
+const screenGeom = new THREE.ShapeGeometry(screenShape, 24);
+remapUVs(screenGeom, SCREEN_W, SCREEN_H);
+
+// --- UI digital canvas: 768 × 1720 composite texture space ------------
+const UI_W = 768, UI_H = 1720;
+const RIBBON_H = Math.round(UI_H * 0.12);         // Layer 01 bounding box
+const uiCanvas = document.createElement('canvas');
+uiCanvas.width = UI_W; uiCanvas.height = UI_H;
+const uiCtx = uiCanvas.getContext('2d');
+const uiTexture = new THREE.CanvasTexture(uiCanvas);
+uiTexture.colorSpace = THREE.SRGBColorSpace;
+uiTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+
+const uiMaterial = new THREE.MeshStandardMaterial({
+  color: 0x000000,
+  emissive: 0xffffff,
+  emissiveMap: uiTexture,
+  emissiveIntensity: 2.5,
+  roughness: 0.9,
+  metalness: 0.0
+});
+const uiPlane = new THREE.Mesh(screenGeom, uiMaterial);
+uiPlane.position.z = 0.041;                        // proud of the front lip
+device.add(uiPlane);
+
+// --- Layer 03: global search overlay (+0.002 Z, alpha-mapped) ----------
+const ovCanvas = document.createElement('canvas');
+ovCanvas.width = UI_W; ovCanvas.height = UI_H;
+const ovCtx = ovCanvas.getContext('2d');
+const ovTexture = new THREE.CanvasTexture(ovCanvas);
+ovTexture.colorSpace = THREE.SRGBColorSpace;
+const ovMaterial = new THREE.MeshStandardMaterial({
+  color: 0x000000,
+  emissive: 0xffffff,
+  emissiveMap: ovTexture,
+  emissiveIntensity: 2.5,
+  map: ovTexture,          // canvas alpha drives plane transparency
+  transparent: true,
+  depthWrite: false,
+  roughness: 1.0
+});
+const ovPlane = new THREE.Mesh(screenGeom, ovMaterial);
+// Above the cover glass: transmissive materials sample a transmission buffer
+// that excludes transparent objects, so any overlay UNDER the glass gets
+// visually replaced by the glass's refraction of the opaque scene.
+ovPlane.position.z = 0.0475;
+device.add(ovPlane);
+
+// --- Layer 04: telemetry court heatmap (emissive wireframe vectors) ----
+const telCanvas = document.createElement('canvas');
+telCanvas.width = UI_W; telCanvas.height = UI_H;
+const telCtx = telCanvas.getContext('2d');
+const telTexture = new THREE.CanvasTexture(telCanvas);
+telTexture.colorSpace = THREE.SRGBColorSpace;
+const telMaterial = new THREE.MeshStandardMaterial({
+  color: 0x000000,
+  emissive: 0xffffff,
+  emissiveMap: telTexture,
+  emissiveIntensity: 2.5,
+  map: telTexture,
+  transparent: true,
+  depthWrite: false,
+  roughness: 1.0
+});
+const telPlane = new THREE.Mesh(screenGeom, telMaterial);
+telPlane.position.z = 0.048;   // above the glass — same transmission-buffer caveat
+device.add(telPlane);
+
+// --- Cover glass over the whole stack ----------------------------------
+const glass = new THREE.Mesh(screenGeom, glassMaterial);
+glass.position.z = 0.047;
+device.add(glass);
+
+// --- Rear detailing: wordmark + camera plate for the orbit pass --------
+const backCanvas = document.createElement('canvas');
+backCanvas.width = 512; backCanvas.height = 128;
+const bctx = backCanvas.getContext('2d');
+bctx.clearRect(0, 0, 512, 128);
+bctx.font = '900 84px Arial Black, Arial, sans-serif';
+bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
+bctx.fillStyle = '#CCFF00';
+bctx.fillText('FENRIX', 256, 66);
+const backTexture = new THREE.CanvasTexture(backCanvas);
+backTexture.colorSpace = THREE.SRGBColorSpace;
+const backMark = new THREE.Mesh(
+  new THREE.PlaneGeometry(0.52, 0.13),
+  new THREE.MeshStandardMaterial({
+    color: 0x000000, emissive: 0xffffff, emissiveMap: backTexture,
+    emissiveIntensity: 1.2, map: backTexture, transparent: true, roughness: 1.0
+  })
+);
+backMark.position.set(0, -0.15, -0.0405);
+backMark.rotation.y = Math.PI;
+device.add(backMark);
+
+const camPlate = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.11, 0.11, 0.012, 40),
+  new THREE.MeshPhysicalMaterial({ color: 0x0B0C0D, metalness: 0.95, roughness: 0.25, clearcoat: 1 })
+);
+camPlate.rotation.x = Math.PI / 2;
+camPlate.position.set(-0.28, 0.86, -0.042);
+device.add(camPlate);
+
+scene.add(device);
+
+/* --- UI texture production: flyer pre-render array --------------------
+   Layer 02 — 16:9 full-bleed tournament flyers, stacked vertically with
+   dynamic UV Y-offset scrolling. Six procedural designs, wrap-around. */
+const CARD_H = 432, CARD_GAP = 20, CARD_PITCH = CARD_H + CARD_GAP;
+const FLYER_DEFS = [
+  { a: 'SNIPERS',  b: 'OLYMPUS',  tag: 'ACBL SEASON 8 · MATCHDAY 12', accent: '#CCFF00' },
+  { a: 'REAPERS',  b: 'VETERANS', tag: 'ACBL SEASON 8 · MATCHDAY 12', accent: '#E50914' },
+  { a: 'DRAGONS',  b: 'FALCONS',  tag: 'ACFL SEASON 1 · WEEK 6',      accent: '#22D3EE' },
+  { a: 'PLAYOFFS', b: 'SEED RACE',tag: 'ACBL POST-SEASON · BEST OF 3', accent: '#CCFF00' },
+  { a: 'OLYMPUS',  b: 'REAPERS',  tag: 'ACBL SEASON 8 · MATCHDAY 13', accent: '#F59E0B' },
+  { a: 'VETERANS', b: 'SNIPERS',  tag: 'ACBL SEASON 8 · MATCHDAY 13', accent: '#E50914' }
+];
+const flyers = FLYER_DEFS.map((def, i) => {
+  const c = document.createElement('canvas');
+  c.width = UI_W; c.height = CARD_H;
+  const g = c.getContext('2d');
+  // base gradient
+  const grad = g.createLinearGradient(0, 0, 0, CARD_H);
+  grad.addColorStop(0, '#171A1E'); grad.addColorStop(1, '#0A0B0D');
+  g.fillStyle = grad; g.fillRect(0, 0, UI_W, CARD_H);
+  // diagonal accent slash
+  g.save(); g.globalAlpha = 0.16; g.fillStyle = def.accent;
+  g.beginPath();
+  g.moveTo(UI_W * 0.55 + i * 12, 0); g.lineTo(UI_W * 0.80 + i * 12, 0);
+  g.lineTo(UI_W * 0.45 + i * 12, CARD_H); g.lineTo(UI_W * 0.20 + i * 12, CARD_H);
+  g.closePath(); g.fill(); g.restore();
+  // league tag with accent bar
+  g.fillStyle = def.accent; g.fillRect(40, 44, 8, 30);
+  g.font = '700 24px Arial, sans-serif'; g.fillStyle = '#8A95A5';
+  g.textAlign = 'left'; g.textBaseline = 'middle';
+  g.fillText(def.tag, 62, 60);
+  // matchup typography
+  g.font = '900 74px Arial Black, Arial, sans-serif'; g.fillStyle = '#FFFFFF';
+  g.fillText(def.a, 40, 176);
+  g.font = '900 40px Arial Black, Arial, sans-serif'; g.fillStyle = def.accent;
+  g.fillText('VS', 40, 240);
+  g.font = '900 74px Arial Black, Arial, sans-serif'; g.fillStyle = '#FFFFFF';
+  g.fillText(def.b, 40, 310);
+  // date chip
+  g.fillStyle = 'rgba(255,255,255,0.08)';
+  g.beginPath(); g.roundRect(40, 356, 260, 46, 12); g.fill();
+  g.font = '700 22px Arial, sans-serif'; g.fillStyle = '#D4D8DE';
+  g.fillText('FRI · 7:30 PM · MAIN COURT', 56, 380);
+  // watermark
+  g.font = '900 20px Arial Black, Arial, sans-serif';
+  g.fillStyle = 'rgba(204,255,0,0.55)'; g.textAlign = 'right';
+  g.fillText('FENRIX', UI_W - 32, CARD_H - 30);
+  return c;
+});
+
+/* --- Layer 01: live-score ribbon (top 12%) ----------------------------- */
+function drawRibbon(t) {
+  uiCtx.fillStyle = '#0C0D0E';
+  uiCtx.fillRect(0, 0, UI_W, RIBBON_H);
+  const cy = RIBBON_H / 2;
+  // pulsing LIVE beacon
+  const pulse = 0.6 + 0.4 * Math.sin(t * 6.0);
+  uiCtx.fillStyle = `rgba(204,255,0,${pulse.toFixed(3)})`;
+  uiCtx.beginPath(); uiCtx.arc(46, cy, 9, 0, Math.PI * 2); uiCtx.fill();
+  uiCtx.font = '900 32px Arial Black, Arial, sans-serif';
+  uiCtx.textAlign = 'left'; uiCtx.textBaseline = 'middle';
+  uiCtx.fillStyle = '#CCFF00';
+  uiCtx.fillText('LIVE', 66, cy + 1);
+  // center scoreline — home score ticks +2 mid-film
+  const homeScore = t > 2.55 ? 70 : 68;
+  const flash = t > 2.55 && t < 2.95 ? (1 - (t - 2.55) / 0.4) : 0;
+  uiCtx.textAlign = 'center';
+  uiCtx.font = '700 30px Arial, sans-serif'; uiCtx.fillStyle = '#FFFFFF';
+  uiCtx.fillText('SNI', UI_W / 2 - 150, cy + 1);
+  uiCtx.fillText('OLY', UI_W / 2 + 150, cy + 1);
+  if (flash > 0) {
+    uiCtx.fillStyle = `rgba(204,255,0,${(0.35 * flash).toFixed(3)})`;
+    uiCtx.beginPath(); uiCtx.roundRect(UI_W / 2 - 108, cy - 30, 96, 60, 10); uiCtx.fill();
+  }
+  uiCtx.font = '900 46px Arial Black, Arial, sans-serif'; uiCtx.fillStyle = '#CCFF00';
+  uiCtx.fillText(String(homeScore), UI_W / 2 - 60, cy + 2);
+  uiCtx.fillText('62', UI_W / 2 + 60, cy + 2);
+  uiCtx.font = '400 34px Arial, sans-serif'; uiCtx.fillStyle = '#4B5563';
+  uiCtx.fillText('–', UI_W / 2, cy + 1);
+  // header search icon — the 5.0s tap target. On tap: 15% scale-down with a
+  // volt emissive flash and a radiating ring to register the input.
+  const tapU = t >= 5.0 && t < 5.3 ? Math.sin(((t - 5.0) / 0.3) * Math.PI) : 0;
+  uiCtx.save();
+  uiCtx.translate(UI_W - 44, cy);
+  uiCtx.scale(1 - 0.15 * tapU, 1 - 0.15 * tapU);
+  if (tapU > 0) {
+    uiCtx.fillStyle = `rgba(204,255,0,${(0.28 * tapU).toFixed(3)})`;
+    uiCtx.beginPath(); uiCtx.arc(0, 0, 24 + 10 * tapU, 0, Math.PI * 2); uiCtx.fill();
+  }
+  uiCtx.strokeStyle = tapU > 0
+    ? `rgba(204,255,0,${(0.55 + 0.45 * tapU).toFixed(3)})`
+    : '#8A95A5';
+  uiCtx.lineWidth = 3.5;
+  uiCtx.beginPath(); uiCtx.arc(-3, -3, 11, 0, Math.PI * 2); uiCtx.stroke();
+  uiCtx.beginPath(); uiCtx.moveTo(5, 5); uiCtx.lineTo(13, 13); uiCtx.stroke();
+  uiCtx.restore();
+
+  // right: period + clock (nudged left of the search icon)
+  uiCtx.textAlign = 'right';
+  uiCtx.font = '700 26px Arial, sans-serif'; uiCtx.fillStyle = '#8A95A5';
+  uiCtx.fillText('Q4 04:12', UI_W - 88, cy + 1);
+  // hairline
+  uiCtx.fillStyle = 'rgba(255,255,255,0.08)';
+  uiCtx.fillRect(0, RIBBON_H - 2, UI_W, 2);
+}
+
+/* --- Layer 02: infinite feed with velocity-scaled motion smear --------- */
+function drawFeed(scrollPx, velocity) {
+  uiCtx.save();
+  uiCtx.beginPath();
+  uiCtx.rect(0, RIBBON_H, UI_W, UI_H - RIBBON_H);
+  uiCtx.clip();
+  uiCtx.fillStyle = '#0C0D0E';
+  uiCtx.fillRect(0, RIBBON_H, UI_W, UI_H - RIBBON_H);
+  const smear = Math.min(Math.max((Math.abs(velocity) - 800) / 2600, 0), 1);
+  const i0 = Math.floor(scrollPx / CARD_PITCH);
+  const offset = -(scrollPx % CARD_PITCH);
+  for (let k = 0; k <= 4; k++) {
+    const y = RIBBON_H + 16 + offset + k * CARD_PITCH;
+    if (y > UI_H || y + CARD_H < RIBBON_H) continue;
+    const flyer = flyers[((i0 + k) % flyers.length + flyers.length) % flyers.length];
+    if (smear > 0.02) {
+      // motion blur artifacts scale proportionally with scroll speed
+      for (const dir of [-2, -1, 1, 2]) {
+        uiCtx.globalAlpha = 0.10 * smear;
+        uiCtx.drawImage(flyer, 0, y + dir * smear * 26);
+      }
+      uiCtx.globalAlpha = 1 - 0.30 * smear;
+    } else {
+      uiCtx.globalAlpha = 1;
+    }
+    uiCtx.drawImage(flyer, 0, y);
+    uiCtx.globalAlpha = 1;
+  }
+  uiCtx.restore();
+}
+
+/* --- Layer 03: global search overlay ----------------------------------- */
+const SEARCH_QUERY = 'Search for...';
+const easeOutBack = (u) => {
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+};
+
+function drawSearchOverlay(alpha, t) {
+  ovCtx.clearRect(0, 0, UI_W, UI_H);
+  if (alpha <= 0.001) { ovTexture.needsUpdate = true; return; }
+  if (t >= 5.0) { drawInteractiveSearch(alpha, t); return; }
+  ovCtx.fillStyle = `rgba(4,5,6,${(0.72 * alpha).toFixed(3)})`;
+  ovCtx.fillRect(0, 0, UI_W, UI_H);
+  const barY = 150;
+  ovCtx.globalAlpha = alpha;
+  ovCtx.fillStyle = '#101214';
+  ovCtx.strokeStyle = '#CCFF00'; ovCtx.lineWidth = 3;
+  ovCtx.beginPath(); ovCtx.roundRect(64, barY, UI_W - 128, 92, 22);
+  ovCtx.fill(); ovCtx.stroke();
+  // magnifier glyph
+  ovCtx.strokeStyle = '#CCFF00'; ovCtx.lineWidth = 5;
+  ovCtx.beginPath(); ovCtx.arc(116, barY + 42, 15, 0, Math.PI * 2); ovCtx.stroke();
+  ovCtx.beginPath(); ovCtx.moveTo(127, barY + 55); ovCtx.lineTo(140, barY + 68); ovCtx.stroke();
+  ovCtx.font = '600 28px Arial, sans-serif';
+  ovCtx.fillStyle = '#8A95A5'; ovCtx.textAlign = 'left'; ovCtx.textBaseline = 'middle';
+  ovCtx.fillText('Search teams, players, matches…', 162, barY + 47);
+  // trending chips
+  ovCtx.font = '900 22px Arial Black, Arial, sans-serif';
+  ovCtx.fillStyle = '#4B5563';
+  ovCtx.fillText('TRENDING', 72, barY + 150);
+  const chips = ['Snipers', 'ACBL Playoffs', 'Jonathan'];
+  let cx = 72;
+  ovCtx.font = '700 26px Arial, sans-serif';
+  for (const chip of chips) {
+    const w = ovCtx.measureText(chip).width + 52;
+    ovCtx.fillStyle = 'rgba(204,255,0,0.10)';
+    ovCtx.beginPath(); ovCtx.roundRect(cx, barY + 180, w, 58, 29); ovCtx.fill();
+    ovCtx.fillStyle = '#CCFF00';
+    ovCtx.fillText(chip, cx + 26, barY + 210);
+    cx += w + 20;
+  }
+  ovCtx.globalAlpha = 1;
+  ovTexture.needsUpdate = true;
+}
+
+/* Interactive search session (5.0–7.6s): backdrop-blur overlay, automated
+   character-by-character input, category panels with elastic slide-up, and
+   the player-select dissolve. Draws into the same overlay canvas/plane. */
+function drawInteractiveSearch(alpha, t) {
+  // player-select scale-out: the whole overlay grows slightly as it dissolves
+  const outU = t >= 7.3 ? smoothstep(clamp01((t - 7.3) / 0.3)) : 0;
+  ovCtx.save();
+  if (outU > 0) {
+    const s = 1 + 0.18 * outU;
+    ovCtx.translate(UI_W / 2, UI_H / 2);
+    ovCtx.scale(s, s);
+    ovCtx.translate(-UI_W / 2, -UI_H / 2);
+  }
+  ovCtx.globalAlpha = alpha;
+
+  // backdrop blur approximation: resample this frame's composed UI canvas
+  // through a canvas blur filter, then deepen with a near-black scrim.
+  const upU = smoothstep(clamp01((t - 5.0) / 0.45));
+  try {
+    ovCtx.filter = `blur(${(20 * upU).toFixed(1)}px)`;
+    ovCtx.drawImage(uiCanvas, 0, 0);
+  } catch (e) { /* filter unsupported — scrim below still reads correctly */ }
+  ovCtx.filter = 'none';
+  ovCtx.fillStyle = `rgba(2,3,4,${(0.78 * upU).toFixed(3)})`;
+  ovCtx.fillRect(0, 0, UI_W, UI_H);
+
+  // global input field
+  const barY = 170;
+  ovCtx.fillStyle = '#0E1013';
+  ovCtx.strokeStyle = '#CCFF00'; ovCtx.lineWidth = 3;
+  ovCtx.beginPath(); ovCtx.roundRect(64, barY, UI_W - 128, 96, 24);
+  ovCtx.fill(); ovCtx.stroke();
+  ovCtx.strokeStyle = '#CCFF00'; ovCtx.lineWidth = 5;
+  ovCtx.beginPath(); ovCtx.arc(118, barY + 44, 15, 0, Math.PI * 2); ovCtx.stroke();
+  ovCtx.beginPath(); ovCtx.moveTo(129, barY + 57); ovCtx.lineTo(142, barY + 70); ovCtx.stroke();
+
+  // automated typing: one character per 80ms starting at 5.5s
+  const nChars = Math.max(0, Math.min(SEARCH_QUERY.length,
+    Math.floor((t - 5.5) / 0.08)));
+  const typed = SEARCH_QUERY.slice(0, nChars);
+  ovCtx.font = '600 34px Arial, sans-serif';
+  ovCtx.textAlign = 'left'; ovCtx.textBaseline = 'middle';
+  ovCtx.fillStyle = typed ? '#FFFFFF' : '#5B6470';
+  ovCtx.fillText(typed || 'Type to search', 164, barY + 49);
+  // blinking caret
+  if (t < 7.0 && Math.floor(t * 4) % 2 === 0) {
+    const tw = typed ? ovCtx.measureText(typed).width : 0;
+    ovCtx.fillStyle = '#CCFF00';
+    ovCtx.fillRect(168 + tw + 4, barY + 22, 4, 52);
+  }
+
+  // categorization panels: Leagues / Teams / Players — elastic slide-up from
+  // the bottom bezel once the string completes, staggered.
+  const panels = [
+    { label: 'LEAGUES', items: 'ACBL · ACFL', pick: false },
+    { label: 'TEAMS', items: 'Snipers · Olympus · Reapers', pick: false },
+    { label: 'PLAYERS', items: 'Jonathan · George · Jesper', pick: true }
+  ];
+  const panelH = 168, gap = 22;
+  const baseY = UI_H - 3 * (panelH + gap) - 40;
+  panels.forEach((p, i) => {
+    const su = clamp01((t - (6.5 + i * 0.12)) / 0.45);
+    if (su <= 0) return;
+    const eo = easeOutBack(su);
+    const py = baseY + i * (panelH + gap) + (1 - eo) * (UI_H - baseY);
+    // player card registers the automated selection at 7.0s
+    const selU = p.pick && t >= 7.0
+      ? 0.5 + 0.5 * Math.sin((t - 7.0) * 18) : 0;
+    ovCtx.fillStyle = '#101318';
+    ovCtx.strokeStyle = p.pick && t >= 7.0
+      ? `rgba(204,255,0,${(0.55 + 0.45 * selU).toFixed(3)})`
+      : 'rgba(255,255,255,0.10)';
+    ovCtx.lineWidth = p.pick && t >= 7.0 ? 5 : 2;
+    ovCtx.beginPath(); ovCtx.roundRect(64, py, UI_W - 128, panelH, 22);
+    ovCtx.fill(); ovCtx.stroke();
+    ovCtx.fillStyle = '#CCFF00';
+    ovCtx.font = '900 26px Arial Black, Arial, sans-serif';
+    ovCtx.fillText(p.label, 96, py + 48);
+    ovCtx.fillStyle = '#B9C0C9';
+    ovCtx.font = '600 30px Arial, sans-serif';
+    ovCtx.fillText(p.items, 96, py + 108);
+    if (p.pick && t >= 7.0) {
+      ovCtx.fillStyle = `rgba(204,255,0,${(0.12 * selU).toFixed(3)})`;
+      ovCtx.beginPath(); ovCtx.roundRect(64, py, UI_W - 128, panelH, 22);
+      ovCtx.fill();
+    }
+  });
+
+  ovCtx.restore();
+  ovCtx.globalAlpha = 1;
+  ovTexture.needsUpdate = true;
+}
+
+/* --- Layer 04: court telemetry — emissive wireframe + heat plots -------- */
+function drawTelemetry(alpha, t) {
+  telCtx.clearRect(0, 0, UI_W, UI_H);
+  if (alpha <= 0.001) { telTexture.needsUpdate = true; return; }
+  if (t >= 7.0) { drawZoneMatrix(alpha, t); return; }
+  telCtx.globalAlpha = alpha;
+  // modal scrim over the feed
+  telCtx.fillStyle = 'rgba(6,7,8,0.85)';
+  telCtx.fillRect(0, 0, UI_W, UI_H);
+  // coordinate grid
+  telCtx.strokeStyle = 'rgba(204,255,0,0.10)'; telCtx.lineWidth = 1;
+  for (let gx = 0; gx <= UI_W; gx += 64) {
+    telCtx.beginPath(); telCtx.moveTo(gx, 0); telCtx.lineTo(gx, UI_H); telCtx.stroke();
+  }
+  for (let gy = 0; gy <= UI_H; gy += 64) {
+    telCtx.beginPath(); telCtx.moveTo(0, gy); telCtx.lineTo(UI_W, gy); telCtx.stroke();
+  }
+  // half-court wireframe, volt emissive
+  const cx = UI_W / 2, top = 420, courtW = 620, courtH = 720;
+  telCtx.strokeStyle = '#CCFF00'; telCtx.lineWidth = 4;
+  telCtx.shadowColor = '#CCFF00'; telCtx.shadowBlur = 14;
+  telCtx.strokeRect(cx - courtW / 2, top, courtW, courtH);
+  // key / paint
+  telCtx.strokeRect(cx - 110, top, 220, 260);
+  // free-throw circle
+  telCtx.beginPath(); telCtx.arc(cx, top + 260, 84, 0, Math.PI * 2); telCtx.stroke();
+  // rim + backboard
+  telCtx.beginPath(); telCtx.moveTo(cx - 90, top + 46); telCtx.lineTo(cx + 90, top + 46); telCtx.stroke();
+  telCtx.beginPath(); telCtx.arc(cx, top + 78, 18, 0, Math.PI * 2); telCtx.stroke();
+  // three-point arc
+  telCtx.beginPath(); telCtx.arc(cx, top + 78, 300, 0.25, Math.PI - 0.25); telCtx.stroke();
+  telCtx.shadowBlur = 0;
+  // heat plots — red-core radial gradients at shot zones
+  const blobs = [
+    { x: cx,       y: top + 100, r: 120, i: 0.95 },
+    { x: cx - 190, y: top + 320, r: 90,  i: 0.70 },
+    { x: cx + 210, y: top + 280, r: 80,  i: 0.60 },
+    { x: cx - 60,  y: top + 500, r: 70,  i: 0.45 },
+    { x: cx + 140, y: top + 560, r: 60,  i: 0.40 }
+  ];
+  for (const b of blobs) {
+    const rg = telCtx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+    rg.addColorStop(0, `rgba(229,9,20,${(0.9 * b.i).toFixed(3)})`);
+    rg.addColorStop(0.55, `rgba(204,255,0,${(0.30 * b.i).toFixed(3)})`);
+    rg.addColorStop(1, 'rgba(204,255,0,0)');
+    telCtx.fillStyle = rg;
+    telCtx.beginPath(); telCtx.arc(b.x, b.y, b.r, 0, Math.PI * 2); telCtx.fill();
+  }
+  // header
+  telCtx.font = '900 34px Arial Black, Arial, sans-serif';
+  telCtx.fillStyle = '#CCFF00'; telCtx.textAlign = 'center';
+  telCtx.fillText('SHOT TELEMETRY — LIVE', cx, 300);
+  telCtx.font = '700 22px Arial, sans-serif'; telCtx.fillStyle = '#8A95A5';
+  telCtx.fillText('SNIPERS · FG 54% · REAL-TIME COORDINATE PLOT', cx, 348);
+  telCtx.globalAlpha = 1;
+  telTexture.needsUpdate = true;
+}
+
+/* 14-Zone Basketball Court Matrix (7.0–9.6s): sector wireframe with target
+   coordinate zones pulsing in radiant #00FF33, cycling through automated
+   analytic tracking states after the player selection. */
+const ZONE_PULSE = '#00FF33';
+
+function buildZones(cx, top, courtW, courtH) {
+  const L = cx - courtW / 2, R = cx + courtW / 2, B = top + courtH;
+  const kL = cx - 110, kR = cx + 110, kB = top + 260;
+  const midB = top + 470;
+  return [
+    // paint (4): restricted, high paint, low blocks L/R
+    [kL, top, kR - kL, 120],
+    [kL, top + 120, kR - kL, kB - top - 120],
+    [L + 60, top, kL - L - 60, 180],
+    [kR, top, R - kR - 60, 180],
+    // mid-range (5): baselines L/R, elbows L/R, FT high
+    [L, top + 180, kL - L, midB - top - 180],
+    [kR, top + 180, R - kR, midB - top - 180],
+    [kL, kB, 110, midB - kB],
+    [cx, kB, 110, midB - kB],
+    [kL, midB, kR - kL, 90],
+    // perimeter (5): corners L/R, wings L/R, top of key
+    [L, top, 60, 180],
+    [R - 60, top, 60, 180],
+    [L, midB, (courtW - 220) / 2 - 40, B - midB],
+    [R - ((courtW - 220) / 2 - 40), midB, (courtW - 220) / 2 - 40, B - midB],
+    [cx - 150, midB + 90, 300, B - midB - 90]
+  ];
+}
+
+function drawZoneMatrix(alpha, t) {
+  telCtx.globalAlpha = alpha;
+  // deep scrim — the emissive feed (2.5x + bloom) reads through anything less
+  telCtx.fillStyle = 'rgba(3,4,5,0.94)';
+  telCtx.fillRect(0, 0, UI_W, UI_H);
+  // coordinate grid
+  telCtx.strokeStyle = 'rgba(0,255,51,0.07)'; telCtx.lineWidth = 1;
+  for (let gx = 0; gx <= UI_W; gx += 64) {
+    telCtx.beginPath(); telCtx.moveTo(gx, 0); telCtx.lineTo(gx, UI_H); telCtx.stroke();
+  }
+  for (let gy = 0; gy <= UI_H; gy += 64) {
+    telCtx.beginPath(); telCtx.moveTo(0, gy); telCtx.lineTo(UI_W, gy); telCtx.stroke();
+  }
+
+  const cx = UI_W / 2, top = 430, courtW = 620, courtH = 760;
+  const zones = buildZones(cx, top, courtW, courtH);
+
+  // automated tracking state: active zone advances ~5.5x/sec from 7.4s
+  const cycle = Math.max(0, (t - 7.4) * 5.5);
+  const active = Math.floor(cycle) % zones.length;
+  const pulse = 0.5 + 0.5 * Math.sin(cycle * Math.PI * 2);
+
+  zones.forEach(([zx, zy, zw, zh], i) => {
+    if (i === active && t >= 7.4) {
+      telCtx.shadowColor = ZONE_PULSE; telCtx.shadowBlur = 22;
+      telCtx.fillStyle = `rgba(0,255,51,${(0.22 + 0.30 * pulse).toFixed(3)})`;
+      telCtx.fillRect(zx, zy, zw, zh);
+      telCtx.strokeStyle = ZONE_PULSE; telCtx.lineWidth = 4;
+      telCtx.strokeRect(zx, zy, zw, zh);
+      telCtx.shadowBlur = 0;
+    } else {
+      telCtx.strokeStyle = 'rgba(0,255,51,0.28)'; telCtx.lineWidth = 1.5;
+      telCtx.strokeRect(zx, zy, zw, zh);
+    }
+  });
+
+  // court anatomy over the sector matrix
+  telCtx.strokeStyle = 'rgba(204,255,0,0.85)'; telCtx.lineWidth = 3;
+  telCtx.shadowColor = '#CCFF00'; telCtx.shadowBlur = 10;
+  telCtx.strokeRect(cx - courtW / 2, top, courtW, top + courtH - top);
+  telCtx.strokeRect(cx - 110, top, 220, 260);
+  telCtx.beginPath(); telCtx.arc(cx, top + 260, 84, 0, Math.PI * 2); telCtx.stroke();
+  telCtx.beginPath(); telCtx.arc(cx, top + 78, 18, 0, Math.PI * 2); telCtx.stroke();
+  telCtx.beginPath(); telCtx.arc(cx, top + 78, 300, 0.25, Math.PI - 0.25); telCtx.stroke();
+  telCtx.shadowBlur = 0;
+
+  // analytic readout tracks the active zone
+  const eff = 42 + ((active * 7) % 31);
+  telCtx.font = '900 34px Arial Black, Arial, sans-serif';
+  telCtx.fillStyle = ZONE_PULSE; telCtx.textAlign = 'center';
+  telCtx.fillText('PLAYER TELEMETRY — JONATHAN', cx, 300);
+  telCtx.font = '700 24px Arial, sans-serif'; telCtx.fillStyle = '#8A95A5';
+  telCtx.fillText(
+    t >= 7.4 ? `ZONE ${String(active + 1).padStart(2, '0')} / 14 · eFG ${eff}% · TRACKING` : '14-ZONE MATRIX · INITIALIZING',
+    cx, 348);
+  telCtx.globalAlpha = 1;
+  telTexture.needsUpdate = true;
+}
+
+/* ====================================================================
+   PHASE 3 — ANIMATION MATRICES, KEYFRAMES, AND RENDER LOOP
+   ==================================================================== */
+
+// --- Post-processing chain: DoF + emissive bloom ------------------------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bokehPass = new BokehPass(scene, camera, { focus: 0.2, aperture: 0.02, maxblur: 0.012 });
+composer.addPass(bokehPass);
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight), 0.35, 0.5, 0.82
+);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+// --- Quick-mode toggle -----------------------------------------------------
+// Live in-page quality switch for screen recording on lower-end hardware:
+// drops device pixel ratio and eases the bokeh/bloom render targets down a
+// notch. Pure runtime state — doesn't touch the choreography or timeline,
+// so recordings made in either mode stay frame-identical in content.
+const FULL_MAX_PIXEL_RATIO = 2;
+const QUICK_MAX_PIXEL_RATIO = 1;
+let quickMode = false;
+
+function applyQualityMode() {
+  const ratio = Math.min(window.devicePixelRatio, quickMode ? QUICK_MAX_PIXEL_RATIO : FULL_MAX_PIXEL_RATIO);
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.resolution.set(window.innerWidth, window.innerHeight);
+  // Quick mode also trims the bloom kernel radius — the strength baseline is
+  // handled per-frame in renderFrame() so it stays correct through the surge
+  // envelope (telemetry ignition) instead of being clobbered every tick.
+  bloomPass.radius = quickMode ? 0.35 : 0.5;
+  renderFrame(currentT, 0);   // repaint immediately so the switch isn't a black flash
+}
+
+const qualityBtn = document.getElementById('quality-toggle');
+// replay() is bound to 'pointerdown' on window, which fires BEFORE 'click' —
+// stopping propagation only in the click handler would be too late and the
+// button would also restart the whole 10s loop on every toggle.
+qualityBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+qualityBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  quickMode = !quickMode;
+  qualityBtn.textContent = `Quick: ${quickMode ? 'On' : 'Off'}`;
+  qualityBtn.classList.toggle('quick', quickMode);
+  applyQualityMode();
+});
+
+// --- Easing library ------------------------------------------------------
+const smoothstep = (t) => t * t * (3 - 2 * t);              // f(t) = 3t² − 2t³
+const clamp01    = (v) => Math.min(Math.max(v, 0), 1);
+const lerp       = (a, b, t) => a + (b - a) * t;
+const easeOutExpo = (t) => t >= 1 ? 1 : 1 - Math.pow(2, -8 * t);
+
+const v3 = { pos: new THREE.Vector3(), look: new THREE.Vector3() };
+
+/* Camera choreography — returns pose + lens params for local time t.
+   A 0.0–1.5  Macro Edge Sweep      (linear rightward pan, f/1.4 razor DoF)
+   B 1.5–3.0  Infinite Feed Cascade (vertical arc to center)
+   C 3.0–4.5  Pull-Back & Orbit     (expo decel, 45° Y-orbit peak)
+   D 4.5–5.0  Telemetry Freeze      (dead-center lock @ (0,0,3.5))          */
+function cameraPose(t) {
+  const ribbonY = SCREEN_H / 2 - 0.13;   // top-left live-score ribbon locus
+  if (t < 1.5) {
+    const u = clamp01(t / 1.5);          // linear pan per spec
+    v3.pos.set(lerp(-0.6, 0.45, u), lerp(0.9, 0.86, u), lerp(0.2, 0.24, u));
+    v3.look.set(lerp(-0.32, 0.32, u), ribbonY, 0.041);
+    return { aperture: 0.02, maxblur: 0.013, fov: 37.8 };
+  }
+  if (t < 3.0) {
+    const u = smoothstep(clamp01((t - 1.5) / 1.5));
+    // vertical arc down to screen center, slight lateral sway
+    v3.pos.set(
+      lerp(0.45, 0, u) + 0.06 * Math.sin(u * Math.PI),
+      lerp(0.86, 0, u),
+      lerp(0.24, 1.05, u)
+    );
+    v3.look.set(lerp(0.32, 0, u), lerp(ribbonY, 0, u), 0.041);
+    return { aperture: lerp(0.02, 0.006, u), maxblur: 0.013, fov: 37.8 };
+  }
+  if (t < 4.5) {
+    const u = easeOutExpo(clamp01((t - 3.0) / 1.5));   // exponential deceleration
+    const yaw = -(Math.PI / 4) * Math.sin(Math.PI * u); // 45° orbital peak
+    const radius = lerp(1.05, 3.5, smoothstep(u));
+    v3.pos.set(Math.sin(yaw) * radius, 0.35 * Math.sin(Math.PI * u), Math.cos(yaw) * radius);
+    v3.look.set(0, 0, 0);
+    return { aperture: lerp(0.006, 0.001, u), maxblur: 0.012, fov: 37.8 };
+  }
+  if (t < 9.0) {
+    // D — orthographic-adjacent front lock. FOV eases only fractionally:
+    // at z=3.5 the 2.15-unit chassis needs ≥37° vertical FOV to frame with
+    // headroom — tightening further crops the device top and bottom.
+    // The lock holds through the 5.0–9.0s interactive extension so every
+    // screen event (tap, typing, panels, zone matrix) reads dead-on.
+    const u = smoothstep(clamp01((t - 4.5) / 0.5));
+    v3.pos.set(0, 0, 3.5);
+    v3.look.set(0, 0, 0);
+    return { aperture: 0.0006, maxblur: 0.010, fov: lerp(37.8, 37.0, u) };
+  }
+  // E — seamless loop reset: ease-in-out interpolation back to the EXACT
+  // t=0 pose (position, look target, aperture, blur radius, FOV) so frame
+  // 10.0 ≡ frame 0.0 and the presentation loops invisibly.
+  const u = smoothstep(clamp01((t - 9.0) / 1.0));
+  v3.pos.set(lerp(0, -0.6, u), lerp(0, 0.9, u), lerp(3.5, 0.2, u));
+  v3.look.set(lerp(0, -0.32, u), lerp(0, ribbonY, u), lerp(0, 0.041, u));
+  return {
+    aperture: lerp(0.0006, 0.02, u),
+    maxblur: lerp(0.010, 0.013, u),
+    fov: lerp(37.0, 37.8, u)
+  };
+}
+
+// --- Feed scroll dynamics -------------------------------------------------
+// Velocity profile integrated per-frame; elastic spring settle after 4.5s.
+const scrollState = { s: 0, v: 0, settling: false, target: 0 };
+
+function scrollVelocityAt(t) {
+  if (t < 1.5) return 0;
+  if (t < 2.0) return 3400 * smoothstep((t - 1.5) / 0.5);
+  if (t < 2.9) return 3400;
+  if (t < 4.5) return lerp(3400, 220, smoothstep((t - 2.9) / 1.6));
+  return 0;
+}
+
+function stepScroll(t, dt) {
+  if (t < 4.5) {
+    scrollState.v = scrollVelocityAt(t);
+    scrollState.s += scrollState.v * dt;
+    scrollState.settling = false;
+  } else if (t < 9.0) {
+    if (!scrollState.settling) {
+      scrollState.settling = true;
+      scrollState.target = Math.round(scrollState.s / CARD_PITCH) * CARD_PITCH;
+    }
+    // underdamped spring — elastic bounce-back on the abrupt halt
+    const k = 180, c = 12;
+    const a = -k * (scrollState.s - scrollState.target) - c * scrollState.v;
+    scrollState.v += a * dt;
+    scrollState.s += scrollState.v * dt;
+  } else {
+    // loop reset — glide the feed back to its exact t=0 origin so the wrap
+    // to frame 0 is invisible (screen is out of focus during the swing).
+    if (!scrollState.settling) {
+      scrollState.settling = true;
+      scrollState.target = Math.round(scrollState.s / CARD_PITCH) * CARD_PITCH;
+    }
+    scrollState.v = 0;
+    scrollState.s = lerp(scrollState.target, 0, smoothstep(clamp01((t - 9.0) / 1.0)));
+  }
+}
+
+// --- Effects timeline ------------------------------------------------------
+// Envelopes span the full 10s loop. 0–5s values are bit-identical to the
+// original film; the extension adds the interaction dissolve, the input
+// simulation window, the 14-zone morph, and the loop-reset fade.
+function overlayAlphaAt(t) {
+  if (t < 4.55) return 0;
+  if (t < 4.70) return smoothstep((t - 4.55) / 0.15);   // freeze-frame flash (original)
+  if (t < 7.30) return 1;                                // interactive search session
+  if (t < 7.60) return 1 - smoothstep((t - 7.30) / 0.30); // player-select dissolve
+  return 0;
+}
+function telemetryAlphaAt(t) {
+  if (t < 4.70) return 0;
+  if (t < 5.00) return smoothstep((t - 4.70) / 0.30);   // freeze-frame ignition (original)
+  if (t < 5.40) return 1 - smoothstep((t - 5.00) / 0.40); // dissolve for the tap event
+  if (t < 7.40) return 0;
+  if (t < 7.80) return smoothstep((t - 7.40) / 0.40);   // 14-zone engine morph in
+  if (t < 9.00) return 1;
+  if (t < 9.60) return 1 - smoothstep((t - 9.00) / 0.60); // loop-reset fade
+  return 0;
+}
+
+const PHASES = [
+  [0.0, 'MACRO EDGE SWEEP'],
+  [1.5, 'INFINITE FEED CASCADE'],
+  [3.0, 'PULL-BACK & ORBIT'],
+  [4.5, 'TELEMETRY FREEZE-FRAME'],
+  [5.0, 'INTERACTION EVENT'],
+  [5.4, 'REAL-TIME INPUT SIMULATION'],
+  [7.0, 'TELEMETRY ENGINE MORPH'],
+  [9.0, 'SEAMLESS LOOP RESET']
+];
+function phaseLabel(t) {
+  let label = PHASES[0][1];
+  for (const [at, name] of PHASES) if (t >= at) label = name;
+  return label;
+}
+
+// --- Master clock + replay ---------------------------------------------------
+const clock = new THREE.Clock();
+let startTime = 0;
+let prevT = 0;
+
+function replay() {
+  startTime = clock.getElapsedTime();
+  prevT = 0;
+  scrollState.s = 0; scrollState.v = 0; scrollState.settling = false;
+}
+window.addEventListener('pointerdown', replay);
+window.addEventListener('keydown', (e) => { if (e.code === 'Space') replay(); });
+
+const hudT = document.getElementById('hud-t');
+const hudPhase = document.getElementById('hud-phase');
+
+// --- Render core: pure frame producer for timeline time t -----------------------
+let currentT = 0;
+function renderFrame(t, dt) {
+  currentT = t;
+
+  // camera + lens
+  const lens = cameraPose(t);
+  camera.position.copy(v3.pos);
+  camera.lookAt(v3.look);
+  if (Math.abs(camera.fov - lens.fov) > 0.01) {
+    camera.fov = lens.fov;
+    camera.updateProjectionMatrix();
+  }
+  bokehPass.uniforms['focus'].value = camera.position.distanceTo(v3.look);
+  bokehPass.uniforms['aperture'].value = lens.aperture;
+  bokehPass.uniforms['maxblur'].value = lens.maxblur;
+
+  // UI composite
+  stepScroll(t, dt);
+  drawFeed(scrollState.s, scrollState.v);
+  drawRibbon(t);
+  uiTexture.needsUpdate = true;
+  drawSearchOverlay(overlayAlphaAt(t), t);
+  drawTelemetry(telemetryAlphaAt(t), t);
+
+  // volt emissive bloom surge on the freeze-frame — kept restrained so the
+  // telemetry vectors stay legible instead of washing into a green bloom field
+  const surge = telemetryAlphaAt(t);
+  voltSpill.intensity = 4 * surge;
+  const bloomBase = quickMode ? 0.22 : 0.35;
+  bloomPass.strength = bloomBase + 0.25 * surge;
+
+  hudT.textContent = `t=${t.toFixed(2)}s`;
+  hudPhase.textContent = phaseLabel(t);
+
+  composer.render();
+}
+
+// --- Hybrid scheduler ------------------------------------------------------------
+// rAF drives the loop when the surface is visible; a watchdog timer keeps the
+// timeline advancing when the compositor starves rAF (occluded/embedded panes).
+let rafId = 0, watchdogId = 0;
+function scheduleNext() {
+  cancelAnimationFrame(rafId);
+  clearTimeout(watchdogId);
+  rafId = requestAnimationFrame(animate);
+  watchdogId = setTimeout(animate, 66);
+}
+
+const LOOP_T = 10.0;                     // 5s film + 5s interactive extension
+function animate() {
+  scheduleNext();
+  const raw = clock.getElapsedTime() - startTime;
+  const t = raw % LOOP_T;                // flawless infinite presentation loop
+  if (t < prevT) {
+    // wrap boundary: state at 10.0s ≡ state at 0.0s by construction, so the
+    // only bookkeeping is resetting the integrator clock.
+    prevT = 0;
+    scrollState.s = 0; scrollState.v = 0; scrollState.settling = false;
+  }
+  const dt = Math.min(Math.max(t - prevT, 0), 0.05);
+  prevT = t;
+  renderFrame(t, dt);
+}
+animate();
+
+// --- Resize -----------------------------------------------------------------------
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  composer.setSize(window.innerWidth, window.innerHeight);
+  bloomPass.resolution.set(window.innerWidth, window.innerHeight);
+  // setSize clears the framebuffer — repaint immediately so a resize during
+  // the static hold doesn't leave a black canvas until the next replay.
+  renderFrame(currentT, 0);
+});
+
+// --- Verification hook (pixel sampler for automated QA) -----------------------------
+window.__fx = {
+  sample() {
+    const src = renderer.domElement;
+    const c = document.createElement('canvas');
+    c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    g.drawImage(src, 0, 0, 64, 64);
+    const d = g.getImageData(0, 0, 64, 64).data;
+    let lit = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i] + d[i + 1] + d[i + 2] > 24) lit++;
+    }
+    return {
+      litPct: +(lit / 4096 * 100).toFixed(1),
+      triangles: renderer.info.render.triangles,
+      drawCalls: renderer.info.render.calls,
+      t: +currentT.toFixed(2)
+    };
+  },
+  // Deterministic timeline scrub: re-integrates scroll dynamics from zero,
+  // renders the exact frame at time t, and returns the pixel sample. Lets
+  // automated QA verify every choreography segment without a live rAF loop.
+  renderAt(t) {
+    scrollState.s = 0; scrollState.v = 0; scrollState.settling = false;
+    const step = 1 / 120;
+    for (let tt = step; tt < t; tt += step) stepScroll(tt, step);
+    prevT = t;
+    renderFrame(Math.min(t, LOOP_T), step);
+    return this.sample();
+  },
+  // loop-seam QA: camera pose + lens at any timeline t (pose(10-ε) must equal
+  // pose(0) for the wrap to be invisible)
+  poseAt(t) {
+    const lens = cameraPose(t);
+    return { pos: v3.pos.toArray(), look: v3.look.toArray(), ...lens };
+  },
+  // direct access to the UI compositing canvases for automated layer QA
+  canvases: { ui: uiCanvas, ov: ovCanvas, tel: telCanvas },
+  textures: { ui: uiTexture, ov: ovTexture, tel: telTexture },
+  planes: { ui: uiPlane, ov: ovPlane, tel: telPlane },
+  rawRender() { composer.render(); },
+  toggleQuick() { qualityBtn.click(); return { quickMode, pixelRatio: renderer.getPixelRatio() }; },
+  get quickMode() { return quickMode; },
+  lastError: null
+};
+window.addEventListener('error', (e) => {
+  window.__fx.lastError = `${e.message} @ ${e.filename}:${e.lineno}`;
+});
+</script>
+</body>
+</html>

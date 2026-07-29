@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState } from "react";
 import { Bug, Shuffle, Timer, CheckCircle2, XCircle } from "lucide-react";
@@ -82,10 +82,10 @@ export function ChaosMonkey() {
   }
 
   return (
-    <div className="rounded-2xl border border-vanguard-crimson/30 bg-vanguard-crimson/[0.04] p-4">
+    <div className="rounded-2xl border border-fenrix-crimson/30 bg-fenrix-crimson/[0.04] p-4">
       <div className="flex items-center gap-2 mb-3">
-        <Bug className="h-4 w-4 text-vanguard-crimson" />
-        <p className="text-xs font-black uppercase tracking-wider text-vanguard-crimson">
+        <Bug className="h-4 w-4 text-fenrix-crimson" />
+        <p className="text-xs font-black uppercase tracking-wider text-fenrix-crimson">
           Chaos Monkey · Dev Only
         </p>
       </div>
@@ -95,14 +95,14 @@ export function ChaosMonkey() {
           onClick={injectOutOfOrder}
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 px-3 py-2.5 text-xs font-bold text-zinc-200 transition active:scale-95"
         >
-          <Shuffle className="h-3.5 w-3.5 text-vanguard-volt" />
+          <Shuffle className="h-3.5 w-3.5 text-fenrix-volt" />
           Inject Out-of-Order Packets
         </button>
         <button
           onClick={simulateRaceCondition}
           className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 px-3 py-2.5 text-xs font-bold text-zinc-200 transition active:scale-95"
         >
-          <Timer className="h-3.5 w-3.5 text-vanguard-volt" />
+          <Timer className="h-3.5 w-3.5 text-fenrix-volt" />
           Simulate Race Condition
         </button>
       </div>
@@ -111,11 +111,11 @@ export function ChaosMonkey() {
         <div className="mt-3 rounded-xl border border-white/10 bg-black/30 p-3 space-y-2">
           <div className="flex items-center gap-2">
             {result.pass ? (
-              <CheckCircle2 className="h-4 w-4 text-vanguard-volt" />
+              <CheckCircle2 className="h-4 w-4 text-fenrix-volt" />
             ) : (
-              <XCircle className="h-4 w-4 text-vanguard-crimson" />
+              <XCircle className="h-4 w-4 text-fenrix-crimson" />
             )}
-            <p className={`text-xs font-black uppercase tracking-wide ${result.pass ? "text-vanguard-volt" : "text-vanguard-crimson"}`}>
+            <p className={`text-xs font-black uppercase tracking-wide ${result.pass ? "text-fenrix-volt" : "text-fenrix-crimson"}`}>
               {result.title} · {result.pass ? "STABLE" : "DIVERGED"}
             </p>
           </div>

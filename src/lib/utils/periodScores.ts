@@ -30,6 +30,7 @@ export function computePeriodScores({
   }
 
   for (const event of events) {
+    if (event.voided_at) continue; // voided ledger rows never count
     const points = scoringRules[event.event_type];
     if (points == null) continue;
 

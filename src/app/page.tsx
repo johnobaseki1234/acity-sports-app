@@ -1,13 +1,14 @@
 import { createClient } from "@/lib/supabase/server";
-import { Hero } from "@/components/home/Hero";
-import { LeagueTags } from "@/components/home/LeagueTags";
-import { LeagueFeed } from "@/components/home/LeagueFeed";
-import { Reveal } from "@/components/motion/Motion";
+import { LiveMatchTape } from "@/components/home/LiveMatchTape";
+import { NewsFeed } from "@/components/home/NewsFeed";
+import { OnboardingCheck } from "@/components/home/OnboardingCheck";
+import { CountdownBar } from "@/components/home/CountdownBar";
+import { TournamentFlyer } from "@/components/home/TournamentFlyer";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { formatMatchDate } from "@/lib/utils/match";
-import { getActiveSeasons } from "@/lib/utils/leagues";
-import type { Match } from "@/lib/supabase/types";
-import { CalendarX } from "lucide-react";
+import { getNewsFeed } from "@/lib/utils/content";
+import type { Match, Season, SiteSettings } from "@/lib/supabase/types";
+import { CalendarX, Radio, CalendarDays, ArrowRight } from "lucide-react";
+import Link from "next/link";
 
 const MATCH_SELECT = `
   *,
@@ -16,72 +17,149 @@ const MATCH_SELECT = `
   season:seasons(*, sport:sports(*))
 `;
 
-async function getMatches() {
+/**
+ * Home is a daily engagement surface, not the fixture database. It surfaces
+ * only what's happening NOW or TODAY — live matches, today's kickoffs, and
+ * today's finished results. Every future fixture lives on the Fixtures
+ * calendar, so generating a whole season's schedule never floods Home.
+ */
+async function getTodayBoard() {
   const supabase = await createClient();
-  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-  const threeDaysAhead = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  const now = new Date();
+  const startOfDay = new Date(now);
+  startOfDay.setHours(0, 0, 0, 0);
+  const endOfDay = new Date(now);
+  endOfDay.setHours(23, 59, 59, 999);
 
-  const { data } = await supabase
-    .from("matches")
-    .select(MATCH_SELECT)
-    .gte("scheduled_at", twoDaysAgo)
-    .lte("scheduled_at", threeDaysAhead)
-    .order("scheduled_at", { ascending: true });
-
-  if (data && data.length > 0) return data as Match[];
-
-  // Quiet week: fall back to the latest results so the feed never renders empty.
-  const { data: recent } = await supabase
-    .from("matches")
-    .select(MATCH_SELECT)
-    .in("status", ["finished", "live", "halftime"])
-    .order("scheduled_at", { ascending: false })
-    .limit(12);
-
-  return (recent ?? []) as Match[];
-}
-
-export default async function HomePage({
-  searchParams,
-}: {
-  searchParams: Promise<{ league?: string }>;
-}) {
-  const supabase = await createClient();
-  const [matches, { league: activeLeague }, seasons] = await Promise.all([
-    getMatches(),
-    searchParams,
-    getActiveSeasons(supabase),
+  const [{ data: live }, { data: today }] = await Promise.all([
+    // Live is always shown, regardless of scheduled date.
+    supabase
+      .from("matches")
+      .select(MATCH_SELECT)
+      .in("status", ["live", "halftime"])
+      .order("scheduled_at", { ascending: true }),
+    // Everything else kicking off (or finished) today.
+    supabase
+      .from("matches")
+      .select(MATCH_SELECT)
+      .gte("scheduled_at", startOfDay.toISOString())
+      .lte("scheduled_at", endOfDay.toISOString())
+      .in("status", ["scheduled", "finished", "postponed"])
+      .order("scheduled_at", { ascending: true }),
   ]);
 
-  const filtered = activeLeague
-    ? matches.filter((m) => (m.season as any)?.id === activeLeague)
-    : matches;
+  const liveMatches = (live ?? []) as Match[];
+  const liveIds = new Set(liveMatches.map((m) => m.id));
+  const todayMatches = ((today ?? []) as Match[]).filter((m) => !liveIds.has(m.id));
+  return { matches: [...liveMatches, ...todayMatches], liveCount: liveMatches.length, todayCount: todayMatches.length };
+}
 
-  const live = filtered.filter((m) => m.status === "live" || m.status === "halftime");
+export default async function HomePage() {
+  const supabase = await createClient();
+  const [board, news, { data: teams }, { data: players }, { data: settingsRaw }] = await Promise.all([
+    getTodayBoard(),
+    getNewsFeed(supabase),
+    supabase.from("teams").select("name, slug").eq("is_active", true),
+    supabase.from("players").select("id, name").eq("is_active", true),
+    supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
+  ]);
+  const { matches, liveCount, todayCount } = board;
 
-  const todayCount = matches.filter((m) => formatMatchDate(m.scheduled_at) === "Today").length;
+  // Entity directory — athlete/team names inside news copy become live links.
+  const directory = [
+    ...(teams ?? []).map((t) => ({ name: t.name as string, href: `/team/${t.slug}` })),
+    ...(players ?? []).map((p) => ({ name: p.name as string, href: `/player/${p.id}` })),
+  ];
+
+  // Admin-controlled promo surfaces (phase-ac). Each renders nothing at all
+  // when off, so an inactive promo never shifts the layout.
+  const settings = (settingsRaw ?? null) as SiteSettings | null;
+  const showCountdown = !!(
+    settings?.is_countdown_active &&
+    settings.countdown_target_time &&
+    new Date(settings.countdown_target_time).getTime() > Date.now()
+  );
+  let featured: Season | null = null;
+  if (settings?.featured_tournament_id) {
+    const { data } = await supabase
+      .from("seasons")
+      .select("*, sport:sports(*)")
+      .eq("id", settings.featured_tournament_id)
+      .maybeSingle();
+    featured = (data ?? null) as Season | null;
+  }
+  const flyerDates = featured
+    ? `${new Date(featured.start_date).toLocaleDateString("en-GH", { month: "short", day: "numeric" })} – ${new Date(featured.end_date).toLocaleDateString("en-GH", { month: "short", day: "numeric" })}`
+    : undefined;
 
   return (
     <div className="space-y-6">
-      <Reveal>
-        <Hero liveCount={live.length} todayCount={todayCount} />
-      </Reveal>
+      <OnboardingCheck />
 
-      <Reveal delay={0.05}>
-        <LeagueTags mode="filter" seasons={seasons} basePath="/" activeSeasonId={activeLeague} />
-      </Reveal>
+      {/* Marquee event countdown — admin-toggled */}
+      {showCountdown && (
+        <CountdownBar targetIso={settings!.countdown_target_time!} label={settings!.countdown_label} />
+      )}
 
-      {/* FlashScore-style league feed — realtime, grouped by tournament */}
-      <LeagueFeed matches={filtered} />
+      {/* Today's board — live now + today's fixtures only (no future flooding) */}
+      {matches.length > 0 && (
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-sm font-black uppercase tracking-wider text-zinc-300">
+              {liveCount > 0 ? (
+                <><Radio className="h-4 w-4 text-fenrix-volt animate-pulse" /> Live Now</>
+              ) : (
+                <><CalendarDays className="h-4 w-4 text-fenrix-volt" /> Today</>
+              )}
+              <span className="text-[11px] font-bold text-zinc-500 normal-case tracking-normal">
+                {liveCount > 0 && `${liveCount} live`}
+                {liveCount > 0 && todayCount > 0 && " · "}
+                {todayCount > 0 && `${todayCount} today`}
+              </span>
+            </h2>
+            <Link href="/fixtures" className="inline-flex items-center gap-1 text-xs font-bold text-fenrix-volt hover:underline">
+              All fixtures <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+          <LiveMatchTape matches={matches} />
+        </section>
+      )}
 
-      {filtered.length === 0 && (
-        <Reveal>
-          <EmptyState
-            Icon={CalendarX}
-            title="No matches scheduled yet"
-            message="Live scores and fixtures will appear here as soon as the season kicks off."
-          />
-        </Reveal>
+      {/* Featured tournament billboard — taps through to the public bracket */}
+      {featured && (
+        <TournamentFlyer
+          tournamentId={featured.id}
+          title={settings?.flyer_title?.trim() || featured.name}
+          sportSlug={featured.sport?.slug}
+          imageUrl={settings?.flyer_image_url}
+          dateRange={flyerDates}
+        />
+      )}
+
+      {/* No live/today games, but there's still content below */}
+      {matches.length === 0 && news.length > 0 && (
+        <Link
+          href="/fixtures"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-zinc-900/70 px-4 py-3 hover:border-fenrix-volt/40 transition-colors"
+        >
+          <span className="flex items-center gap-2 text-sm font-bold text-zinc-300">
+            <CalendarDays className="h-4 w-4 text-fenrix-volt" /> No games live or scheduled today
+          </span>
+          <span className="inline-flex items-center gap-1 text-xs font-black text-fenrix-volt">
+            Browse fixtures <ArrowRight className="h-3.5 w-3.5" />
+          </span>
+        </Link>
+      )}
+
+      {/* Infinite news stream — flyers, announcements, recaps */}
+      <NewsFeed initial={news} directory={directory} />
+
+      {matches.length === 0 && news.length === 0 && (
+        <EmptyState
+          Icon={CalendarX}
+          title="Nothing here just yet"
+          message="Live scores, fixtures and campus news will appear here as soon as the season kicks off."
+        />
       )}
     </div>
   );

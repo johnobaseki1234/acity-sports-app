@@ -1,4 +1,4 @@
-import { CalendarX, type LucideIcon } from "lucide-react";
+﻿import { CalendarX, type LucideIcon } from "lucide-react";
 
 export function EmptyState({
   Icon = CalendarX,
@@ -11,7 +11,7 @@ export function EmptyState({
 }) {
   return (
     <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-3xl px-6 py-14 text-center shadow-lg">
-      <div className="mx-auto mb-4 grid place-items-center h-20 w-20 rounded-3xl bg-vanguard-volt/10 text-vanguard-volt">
+      <div className="mx-auto mb-4 grid place-items-center h-20 w-20 rounded-3xl bg-fenrix-volt/10 text-fenrix-volt">
         <Icon className="h-9 w-9" strokeWidth={1.75} />
       </div>
       <p className="font-bold text-zinc-800 dark:text-zinc-100">{title}</p>

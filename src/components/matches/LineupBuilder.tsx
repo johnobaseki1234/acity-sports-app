@@ -1,32 +1,43 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
-import { Users, Save, ShieldAlert, CheckCircle } from "lucide-react";
+import { Users, Save, ShieldAlert, CheckCircle, Lock, Send } from "lucide-react";
 
 type Player = {
   id: string;
   name: string;
-  jersey_number: string;
-  position: string;
+  jersey_number: number;
+  position: string | null;
+  photo_url?: string | null;
+  status?: string | null;
+  is_active?: boolean | null;
 };
 
 type PositionSlot = {
   id: string;
   label: string;
   x: number; // Percentage coordinate on the tactical pitch canvas
-  y: number; 
+  y: number;
 };
 
 type Props = {
   teamId: string;
   matchId: string;
   sportSlug: "football" | "basketball";
+  /** Ambassador-provisioned football team size (9 / 10 / 11-aside). Ignored for basketball. */
+  squadSize?: number | null;
+  /** Match kick-off — basketball lineups hard-lock 15 minutes before this. */
+  scheduledAt?: string | null;
 };
 
-// Hardcoded tactical layouts mapping out spatial coordinates on our CSS field
-const FORMATIONS: Record<"football" | "basketball", PositionSlot[]> = {
-  football: [
+/** Basketball starting five is immutable inside this window before kick-off. */
+const BASKETBALL_LOCK_MS = 15 * 60 * 1000;
+
+// Tactical layouts per provisioned squad size. Football supports the
+// Ambassador's 9 / 10 / 11-aside formats; basketball is always five starters.
+const FOOTBALL_FORMATIONS: Record<number, PositionSlot[]> = {
+  11: [
     { id: "gk", label: "GK", x: 50, y: 88 },
     { id: "lb", label: "LB", x: 15, y: 68 },
     { id: "lcb", label: "LCB", x: 38, y: 70 },
@@ -39,55 +50,105 @@ const FORMATIONS: Record<"football" | "basketball", PositionSlot[]> = {
     { id: "st", label: "ST", x: 50, y: 15 },
     { id: "rw", label: "RW", x: 80, y: 20 },
   ],
-  basketball: [
-    { id: "pg", label: "PG", x: 50, y: 78 },
-    { id: "sg", label: "SG", x: 20, y: 60 },
-    { id: "sf", label: "SF", x: 80, y: 60 },
-    { id: "pf", label: "PF", x: 35, y: 35 },
-    { id: "c", label: "C", x: 65, y: 25 },
+  10: [
+    { id: "gk", label: "GK", x: 50, y: 88 },
+    { id: "lb", label: "LB", x: 18, y: 68 },
+    { id: "cb", label: "CB", x: 50, y: 72 },
+    { id: "rb", label: "RB", x: 82, y: 68 },
+    { id: "lcm", label: "LCM", x: 25, y: 45 },
+    { id: "cm", label: "CM", x: 50, y: 48 },
+    { id: "rcm", label: "RCM", x: 75, y: 45 },
+    { id: "lw", label: "LW", x: 22, y: 20 },
+    { id: "st", label: "ST", x: 50, y: 15 },
+    { id: "rw", label: "RW", x: 78, y: 20 },
+  ],
+  9: [
+    { id: "gk", label: "GK", x: 50, y: 88 },
+    { id: "lb", label: "LB", x: 18, y: 68 },
+    { id: "cb", label: "CB", x: 50, y: 72 },
+    { id: "rb", label: "RB", x: 82, y: 68 },
+    { id: "lcm", label: "LCM", x: 30, y: 45 },
+    { id: "rcm", label: "RCM", x: 70, y: 45 },
+    { id: "lw", label: "LW", x: 25, y: 20 },
+    { id: "st", label: "ST", x: 50, y: 15 },
+    { id: "rw", label: "RW", x: 75, y: 20 },
   ],
 };
 
-export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
+const BASKETBALL_FORMATION: PositionSlot[] = [
+  { id: "pg", label: "PG", x: 50, y: 78 },
+  { id: "sg", label: "SG", x: 20, y: 60 },
+  { id: "sf", label: "SF", x: 80, y: 60 },
+  { id: "pf", label: "PF", x: 35, y: 35 },
+  { id: "c", label: "C", x: 65, y: 25 },
+];
+
+/** Alumni/retired athletes stay on team records but never enter a match lineup. */
+function isLineupEligible(p: Player): boolean {
+  return p.is_active !== false && p.status !== "alumni" && p.status !== "retired";
+}
+
+export default function LineupBuilder({ teamId, matchId, sportSlug, squadSize, scheduledAt }: Props) {
   const supabase = createClient();
-  const slots = FORMATIONS[sportSlug];
+
+  const slots = useMemo<PositionSlot[]>(() => {
+    if (sportSlug === "basketball") return BASKETBALL_FORMATION;
+    const size = squadSize && FOOTBALL_FORMATIONS[squadSize] ? squadSize : 11;
+    return FOOTBALL_FORMATIONS[size];
+  }, [sportSlug, squadSize]);
 
   const [roster, setRoster] = useState<Player[]>([]);
   const [lineup, setLineup] = useState<Record<string, string>>({}); // Maps slot.id -> player.id
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [submittedAt, setSubmittedAt] = useState<string | null>(null);
   const [toast, setToast] = useState<{ type: "success" | "error"; msg: string } | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Tick once per 15s so the basketball lock engages on time without a reload.
+  useEffect(() => {
+    if (sportSlug !== "basketball" || !scheduledAt) return;
+    const t = setInterval(() => setNow(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [sportSlug, scheduledAt]);
+
+  const locked =
+    sportSlug === "basketball" &&
+    !!scheduledAt &&
+    now >= new Date(scheduledAt).getTime() - BASKETBALL_LOCK_MS;
 
   useEffect(() => {
     async function loadLineupData() {
-      // 1. Fetch team roster pool
+      // 1. Fetch team roster pool — alumni are filtered out of lineup duty
       const { data: players } = await supabase
         .from("players")
-        .select("id, name, jersey_number, position")
-        .eq("team_id", teamId);
-      
-      if (players) setRoster(players);
+        .select("id, name, jersey_number, position, photo_url, status, is_active")
+        .eq("team_id", teamId)
+        .order("jersey_number");
+
+      if (players) setRoster((players as Player[]).filter(isLineupEligible));
 
       // 2. Fetch existing saved lineup for this match context
       const { data: savedLineup } = await supabase
         .from("match_lineups")
-        .select("player_id, slot_id")
+        .select("player_id, slot_id, submitted_at")
         .eq("match_id", matchId)
         .eq("team_id", teamId);
 
       if (savedLineup) {
         const initialMap: Record<string, string> = {};
         savedLineup.forEach((row) => {
-          initialMap[row.slot_id] = row.player_id;
+          if (row.slot_id) initialMap[row.slot_id] = row.player_id;
         });
         setLineup(initialMap);
+        setSubmittedAt(savedLineup.find((r) => r.submitted_at)?.submitted_at ?? null);
       }
     }
     loadLineupData();
   }, [teamId, matchId, supabase]);
 
   const handleAssignPlayer = (playerId: string) => {
-    if (!selectedSlot) return;
+    if (!selectedSlot || locked) return;
 
     setLineup((prev) => {
       const next = { ...prev };
@@ -101,19 +162,56 @@ export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
     setSelectedSlot(null);
   };
 
-  const handleSaveLineup = async () => {
+  /**
+   * Persists the lineup. A draft save is invisible to the public; submitting
+   * stamps submitted_at, which is what the public read policy gates on.
+   */
+  const handleSaveLineup = async (submit: boolean) => {
+    if (locked) {
+      setToast({ type: "error", msg: "Lineup is locked — starting five froze 15 minutes before kick-off." });
+      return;
+    }
+    const assigned = Object.keys(lineup).length;
+    // Basketball demands exactly 5 active starters, no more, no fewer.
+    if (sportSlug === "basketball" && submit && assigned !== 5) {
+      setToast({ type: "error", msg: `Basketball requires exactly 5 starters — ${assigned} assigned.` });
+      return;
+    }
+    // A submitted football lineup must fill every slot of the provisioned format.
+    if (sportSlug === "football" && submit && assigned !== slots.length) {
+      setToast({ type: "error", msg: `Fill all ${slots.length} positions before submitting — ${assigned} assigned.` });
+      return;
+    }
+    if (assigned === 0) {
+      setToast({ type: "error", msg: "Assign at least one player first." });
+      return;
+    }
+
     setSaving(true);
     setToast(null);
 
-    // Format state records array for batch transaction insertion
-    const insertPayload = Object.entries(lineup).map(([slotId, playerId]) => ({
-      match_id: matchId,
-      team_id: teamId,
-      player_id: playerId,
-      slot_id: slotId,
-    }));
+    // Submitting stamps a fresh timestamp; a draft re-save keeps a previously
+    // submitted lineup public rather than silently unpublishing it.
+    const submittedStamp = submit ? new Date().toISOString() : submittedAt;
 
-    // Clear old state tracking references to avoid unique key index constraints
+    const insertPayload = Object.entries(lineup).map(([slotId, playerId]) => {
+      const slot = slots.find((s) => s.id === slotId);
+      const player = roster.find((p) => p.id === playerId);
+      return {
+        match_id: matchId,
+        team_id: teamId,
+        player_id: playerId,
+        slot_id: slotId,
+        position_in_formation: slot?.label ?? slotId.toUpperCase(),
+        jersey_number: player?.jersey_number ?? null,
+        x: slot?.x ?? null,
+        y: slot?.y ?? null,
+        is_starter: true,
+        submitted_at: submittedStamp,
+      };
+    });
+
+    // Replace-all write: clear this team's rows for the match, then re-insert.
     const { error: clearError } = await supabase
       .from("match_lineups")
       .delete()
@@ -121,7 +219,7 @@ export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
       .eq("team_id", teamId);
 
     if (clearError) {
-      setToast({ type: "error", msg: "Failed to clear historic lineup cache data record items." });
+      setToast({ type: "error", msg: `Could not clear the previous lineup: ${clearError.message}` });
       setSaving(false);
       return;
     }
@@ -132,33 +230,65 @@ export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
 
     setSaving(false);
     if (saveError) {
-      setToast({ type: "error", msg: "Could not write transaction updates to database." });
+      setToast({ type: "error", msg: `Could not save lineup: ${saveError.message}` });
     } else {
-      setToast({ type: "success", msg: "Tactical lineup synced and saved successfully." });
+      if (submittedStamp) setSubmittedAt(submittedStamp);
+      setToast({
+        type: "success",
+        msg: submit
+          ? "Lineup submitted — it is now live on the public match page."
+          : "Draft saved. It stays hidden from fans until you submit.",
+      });
     }
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 bg-white dark:bg-[#111827] border border-zinc-200 dark:border-gray-800 rounded-2xl p-6 shadow-2xl">
-      
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 bg-zinc-900/70 border border-white/10 rounded-2xl p-6 shadow-2xl">
+
       {/* LEFT AREA: PITCH CANVAS DISPLAY */}
       <div className="lg:col-span-2 space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-black uppercase tracking-wider text-zinc-800 dark:text-zinc-200 flex items-center gap-2">
-            <Users className="h-4 w-4 text-vanguard-volt" /> Tactical Pitch Layout
+          <h3 className="text-sm font-black uppercase tracking-wider text-zinc-200 flex items-center gap-2">
+            <Users className="h-4 w-4 text-fenrix-volt" /> Tactical Pitch Layout
+            <span className="text-[10px] font-bold text-zinc-500 normal-case tracking-normal">
+              {sportSlug === "basketball" ? "5 starters" : `${slots.length}-aside`}
+            </span>
+            {submittedAt && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 px-2 py-0.5 rounded-full normal-case tracking-normal">
+                <CheckCircle className="h-3 w-3" /> Public
+              </span>
+            )}
           </h3>
-          <button
-            onClick={handleSaveLineup}
-            disabled={saving}
-            className="flex items-center gap-2 bg-vanguard-volt hover:bg-vanguard-volt/90 disabled:bg-zinc-700 text-black font-bold text-xs uppercase px-4 py-2 rounded-xl transition-colors shadow-md shadow-vanguard-volt/20"
-          >
-            <Save className="h-3.5 w-3.5" /> {saving ? "Syncing..." : "Save Lineup"}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleSaveLineup(false)}
+              disabled={saving || locked}
+              className="flex items-center gap-2 bg-white/10 hover:bg-white/15 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-200 font-bold text-xs uppercase px-4 py-2 rounded-xl transition-colors border border-white/10"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? "Saving…" : "Save Draft"}
+            </button>
+            <button
+              onClick={() => handleSaveLineup(true)}
+              disabled={saving || locked}
+              className="flex items-center gap-2 bg-fenrix-volt hover:bg-fenrix-volt/90 disabled:bg-zinc-700 disabled:text-zinc-400 text-black font-bold text-xs uppercase px-4 py-2 rounded-xl transition-colors shadow-md shadow-fenrix-volt/20"
+            >
+              {locked ? <Lock className="h-3.5 w-3.5" /> : <Send className="h-3.5 w-3.5" />}
+              {locked ? "Locked" : submittedAt ? "Re-Submit" : "Submit Lineup"}
+            </button>
+          </div>
         </div>
+
+        {locked && (
+          <div className="p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border bg-fenrix-crimson/10 border-fenrix-crimson/20 text-fenrix-crimson">
+            <Lock className="h-4 w-4" />
+            Starting five locked — lineups freeze 15 minutes before kick-off.
+          </div>
+        )}
 
         {toast && (
           <div className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 border ${
-            toast.type === "success" ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-vanguard-crimson/10 border-vanguard-crimson/20 text-vanguard-crimson"
+            toast.type === "success" ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" : "bg-fenrix-crimson/10 border-fenrix-crimson/20 text-fenrix-crimson"
           }`}>
             {toast.type === "success" ? <CheckCircle className="h-4 w-4" /> : <ShieldAlert className="h-4 w-4" />}
             {toast.msg}
@@ -166,11 +296,11 @@ export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
         )}
 
         {/* CSS Field Canvas Box Rendering */}
-        <div className="relative w-full aspect-[4/5] bg-gradient-to-b from-emerald-800 to-emerald-950 dark:from-[#0f2419] dark:to-[#07110c] border border-emerald-700/30 rounded-2xl overflow-hidden shadow-inner">
+        <div className="relative w-full aspect-[4/5] bg-gradient-to-b from-[#0f2419] to-[#07110c] border border-emerald-700/30 rounded-2xl overflow-hidden shadow-inner">
           {/* Subtle field marking lines decoration layouts */}
           <div className="absolute inset-x-0 top-0 bottom-1/2 border-b border-white/10" />
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full border border-white/10" />
-          
+
           {slots.map((slot) => {
             const assignedPlayerId = lineup[slot.id];
             const assignedPlayer = roster.find((p) => p.id === assignedPlayerId);
@@ -179,15 +309,16 @@ export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
             return (
               <button
                 key={slot.id}
-                onClick={() => setSelectedSlot(slot.id)}
+                onClick={() => !locked && setSelectedSlot(slot.id)}
+                disabled={locked}
                 style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus:outline-none"
+                className="absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center group focus:outline-none disabled:cursor-not-allowed"
               >
                 <div className={`h-9 w-9 rounded-full flex items-center justify-center font-black text-xs border transition-all ${
-                  assignedPlayer 
-                    ? "bg-zinc-950 text-white border-amber-500 scale-105 shadow-[0_0_12px_rgba(245,158,11,0.3)]" 
-                    : isSelected 
-                    ? "bg-vanguard-volt text-black border-white animate-bounce"
+                  assignedPlayer
+                    ? "bg-zinc-950 text-white border-fenrix-volt scale-105 shadow-[0_0_12px_rgba(204,255,0,0.25)]"
+                    : isSelected
+                    ? "bg-fenrix-volt text-black border-white animate-bounce"
                     : "bg-white/10 text-white/60 border-white/20 hover:bg-white/20 hover:text-white"
                 }`}>
                   {assignedPlayer ? `#${assignedPlayer.jersey_number}` : slot.label}
@@ -202,13 +333,17 @@ export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
       </div>
 
       {/* RIGHT AREA: ROSTER SELECTOR DRAWER PANEL */}
-      <div className="bg-zinc-50 dark:bg-[#0B0F19] border border-zinc-200 dark:border-gray-800 rounded-2xl p-4 flex flex-col h-full min-h-[350px]">
-        <div className="border-b border-zinc-200 dark:border-gray-800 pb-3 mb-4">
+      <div className="bg-black/30 border border-white/10 rounded-2xl p-4 flex flex-col h-full min-h-[350px]">
+        <div className="border-b border-white/10 pb-3 mb-4">
           <h4 className="text-xs font-black uppercase tracking-wider text-zinc-400">
-            {selectedSlot ? `Assigning ${selectedSlot.toUpperCase()}` : "Select Node on Pitch"}
+            {locked ? "Lineup Locked" : selectedSlot ? `Assigning ${selectedSlot.toUpperCase()}` : "Select Node on Pitch"}
           </h4>
           <p className="text-[11px] text-zinc-500 mt-0.5">
-            {selectedSlot ? "Click a candidate below to slot them into position." : "Click an open position circle to assign a player."}
+            {locked
+              ? "Kick-off is inside 15 minutes — the starting lineup is frozen."
+              : selectedSlot
+              ? "Click a candidate below to slot them into position."
+              : "Click an open position circle to assign a player. Alumni are excluded automatically."}
           </p>
         </div>
 
@@ -219,20 +354,30 @@ export default function LineupBuilder({ teamId, matchId, sportSlug }: Props) {
             return (
               <button
                 key={player.id}
-                disabled={!selectedSlot}
+                disabled={!selectedSlot || locked}
                 onClick={() => handleAssignPlayer(player.id)}
                 className={`w-full flex items-center justify-between p-2.5 rounded-xl text-left border transition-all text-xs ${
-                  !selectedSlot 
-                    ? "opacity-50 border-transparent cursor-not-allowed" 
-                    : "border-zinc-200 dark:border-gray-800/80 hover:border-vanguard-volt dark:hover:border-vanguard-volt bg-white dark:bg-[#111827]"
+                  !selectedSlot || locked
+                    ? "opacity-50 border-transparent cursor-not-allowed"
+                    : "border-white/10 hover:border-fenrix-volt bg-zinc-900/70"
                 }`}
               >
-                <div className="min-w-0">
-                  <p className="font-bold text-zinc-800 dark:text-zinc-200 truncate">{player.name}</p>
-                  <p className="text-[10px] text-zinc-400 mt-0.5">{player.position} · #{player.jersey_number}</p>
+                <div className="flex items-center gap-2 min-w-0">
+                  {player.photo_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={player.photo_url} alt="" className="h-7 w-7 shrink-0 rounded-lg object-cover bg-zinc-800 border border-white/10" />
+                  ) : (
+                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/10 text-[9px] font-black text-zinc-400">
+                      #{player.jersey_number}
+                    </span>
+                  )}
+                  <div className="min-w-0">
+                    <p className="font-bold text-zinc-200 truncate">{player.name}</p>
+                    <p className="text-[10px] text-zinc-500 mt-0.5">{player.position ?? "—"} · #{player.jersey_number}</p>
+                  </div>
                 </div>
                 {currentAssignedSlot && (
-                  <span className="text-[9px] font-black uppercase bg-amber-500/10 border border-amber-500/20 text-amber-500 px-1.5 py-0.5 rounded-md">
+                  <span className="text-[9px] font-black uppercase bg-fenrix-volt/10 border border-fenrix-volt/20 text-fenrix-volt px-1.5 py-0.5 rounded-md">
                     {currentAssignedSlot}
                   </span>
                 )}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Trophy, Star, Shield, Zap } from "lucide-react";
 
@@ -15,6 +16,7 @@ type MvpProfile = {
   jersey_number: string;
   position: string;
   team_name: string;
+  team_slug: string | null;
   score: number;
 };
 
@@ -37,7 +39,7 @@ export default function MvpCard({ matchId, sportSlug }: Props) {
             name,
             jersey_number,
             position,
-            team:teams(name)
+            team:teams(name, slug)
           )
         `)
         .eq("match_id", matchId);
@@ -125,6 +127,7 @@ export default function MvpCard({ matchId, sportSlug }: Props) {
             jersey_number: entry.playerObj.jersey_number,
             position: entry.playerObj.position,
             team_name: entry.playerObj.team?.name || "Unknown Team",
+            team_slug: entry.playerObj.team?.slug ?? null,
             score: parseFloat(score.toFixed(1))
           };
         }
@@ -156,10 +159,19 @@ export default function MvpCard({ matchId, sportSlug }: Props) {
             Match MVP
           </span>
           <h4 className="text-lg font-extrabold text-zinc-900 dark:text-white mt-1.5 leading-none">
-            {mvp.name}
+            <Link href={`/player/${mvp.id}`} className="hover:underline">
+              {mvp.name}
+            </Link>
           </h4>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-            {mvp.team_name} · #{mvp.jersey_number} ({mvp.position})
+            {mvp.team_slug ? (
+              <Link href={`/team/${mvp.team_slug}`} className="hover:underline">
+                {mvp.team_name}
+              </Link>
+            ) : (
+              mvp.team_name
+            )}{" "}
+            · #{mvp.jersey_number} ({mvp.position})
           </p>
         </div>
 

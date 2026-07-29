@@ -1,8 +1,8 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Shield, UserRound, CalendarRange, Swords, Network, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Shield, UserRound, CalendarRange, Swords, Trophy, Network, Megaphone, ArrowLeftRight, UploadCloud, Inbox, RotateCcw, type LucideIcon } from "lucide-react";
 
 const NAV: { href: string; label: string; Icon: LucideIcon }[] = [
   { href: "/admin", label: "Dashboard", Icon: LayoutDashboard },
@@ -10,7 +10,13 @@ const NAV: { href: string; label: string; Icon: LucideIcon }[] = [
   { href: "/admin/players", label: "Players", Icon: UserRound },
   { href: "/admin/seasons", label: "Seasons", Icon: CalendarRange },
   { href: "/admin/matches", label: "Matches", Icon: Swords },
+  { href: "/admin/tournaments", label: "Brackets", Icon: Trophy },
+  { href: "/admin/transfers", label: "Transfers", Icon: ArrowLeftRight },
+  { href: "/admin/import", label: "Import", Icon: UploadCloud },
+  { href: "/admin/content", label: "Content", Icon: Megaphone },
   { href: "/admin/network", label: "Network", Icon: Network },
+  { href: "/admin/leads", label: "Leads", Icon: Inbox },
+  { href: "/admin/reset", label: "Season Reset", Icon: RotateCcw },
 ];
 
 export function AdminNav() {
@@ -26,7 +32,7 @@ export function AdminNav() {
               href={href}
               className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold transition-all duration-300 ${
                 isActive
-                  ? "bg-vanguard-volt text-black shadow-md shadow-vanguard-volt/25"
+                  ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
                   : "text-zinc-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/5"
               }`}
             >

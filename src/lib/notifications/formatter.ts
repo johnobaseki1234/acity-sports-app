@@ -21,7 +21,7 @@ export function formatWhatsAppMessage(
   const boundary = "-------------------------";
   const header = `🏆 *${p.leagueName}*`;
   const scoreLine = `${p.homeTeamName} *[${p.homeScore}]* - *[${p.awayScore}]* ${p.awayTeamName}`;
-  const footer = `\n_Sent live from VANGUARD_`;
+  const footer = `\n_Sent live from FENRIX_`;
 
   switch (sport) {
     case "football":
@@ -57,6 +57,39 @@ export function formatWhatsAppMessage(
 
   // Fallback default message template structure
   return `📢 *SPORTS ALERT* 📢\n${boundary}\n${scoreLine}${footer}`;
+}
+
+// ── Web Push formatting (goals, quarter-end) ──────────────────────
+export interface PushContent {
+  title: string;
+  body: string;
+}
+
+/** Short push-notification copy for in-game key moments (not match start/end,
+ * which have their own dedicated routes). Returns null for event types that
+ * don't warrant a push. */
+export function formatPushKeyMoment(
+  sport: string,
+  eventType: string,
+  p: NotificationPayload
+): PushContent | null {
+  const scoreLine = `${p.homeTeamName} ${p.homeScore}–${p.awayScore} ${p.awayTeamName}`;
+
+  if (sport === "football" && (eventType === "goal" || eventType === "penalty_scored")) {
+    return {
+      title: `⚽ GOAL${p.playerName ? ` — ${p.playerName}` : ""}`,
+      body: scoreLine,
+    };
+  }
+
+  if (sport === "basketball" && eventType === "quarter_end") {
+    return {
+      title: `🏀 End of Q${p.quarterNumber ?? ""}`.trim(),
+      body: scoreLine,
+    };
+  }
+
+  return null;
 }
 
 // ── In-app toast formatting ───────────────────────────────────────

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -40,6 +40,7 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
     athlete_key: player?.athlete_key ?? "",
     status: player?.status ?? "active",
     is_active: player?.is_active ?? true,
+    is_free_agent: player?.is_free_agent ?? false,
   });
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [error, setError] = useState("");
@@ -60,15 +61,22 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
     const supabase = createClient();
 
     try {
+      const jersey = parseInt(form.jersey_number, 10);
+      if (Number.isNaN(jersey)) {
+        setError("Jersey number must be a number.");
+        setSaving(false);
+        return;
+      }
       const photoUrl = photoFile ? await uploadImage(photoFile, "player-photos") : form.photo_url || null;
       const payload: Record<string, unknown> = {
         team_id: form.team_id,
-        name: form.name,
-        jersey_number: parseInt(form.jersey_number),
-        position: form.position || null,
-        secondary_position: form.secondary_position || null,
+        name: form.name.trim(),
+        jersey_number: jersey,
+        position: form.position.trim() || null,
+        secondary_position: form.secondary_position.trim() || null,
         photo_url: photoUrl,
         is_active: form.is_active,
+        is_free_agent: form.is_free_agent,
       };
       // Only send athlete_key when set, so saves still work before the
       // phase5-extras.sql migration adds the column.
@@ -104,8 +112,8 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
   if (isEdit) {
     const editTeam = teams.find((t) => t.id === form.team_id);
     return (
-      <form onSubmit={handleSubmit} className="space-y-4 bg-white rounded-xl border border-gray-100 p-6">
-        <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg mb-2">
+      <form onSubmit={handleSubmit} className="space-y-4 bg-zinc-900/70 backdrop-blur-xl rounded-xl border border-white/10 p-6">
+        <div className="flex items-center gap-3 p-3 bg-white/5 border border-white/10 rounded-lg mb-2">
           <div className="w-8 h-8 rounded-full" style={{ background: editTeam?.primary_color ?? "#ccc" }} />
           <div>
             <p className="font-semibold text-sm">{editTeam?.name}</p>
@@ -139,27 +147,32 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
           <input className="input" list="positions-edit-sec" value={form.secondary_position} onChange={(e) => set("secondary_position", e.target.value)} placeholder="e.g. PG" />
           <datalist id="positions-edit-sec">{positions.map((p) => <option key={p} value={p} />)}</datalist>
         </div>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="label">Career Status</label>
-            <select className="input" value={form.status} onChange={(e) => set("status", e.target.value)}>
-              <option value="active">Active</option>
-              <option value="retired">Retired</option>
-              <option value="alumni">Alumni</option>
-            </select>
-          </div>
-          <div>
-            <label className="label">
-              Athlete Link Key <span className="text-gray-400 font-normal">(optional)</span>
-            </label>
-            <input className="input" value={form.athlete_key} onChange={(e) => set("athlete_key", e.target.value)} placeholder="e.g. john-doe-2026" />
-          </div>
+        <div>
+          <label className="label">Career Status</label>
+          <select className="input" value={form.status} onChange={(e) => set("status", e.target.value)}>
+            <option value="active">Active</option>
+            <option value="retired">Retired</option>
+            <option value="alumni">Alumni</option>
+          </select>
+          <p className="text-[11px] text-gray-400 mt-1">Alumni stay on team records but are excluded from match lineups.</p>
+        </div>
+        <div>
+          <label className="label">
+            Athlete Link Key <span className="text-gray-400 font-normal">(optional)</span>
+          </label>
+          <input className="input" value={form.athlete_key} onChange={(e) => set("athlete_key", e.target.value)} placeholder="e.g. john-doe-2026" />
         </div>
         <label className="flex items-center gap-2 cursor-pointer">
           <input type="checkbox" checked={form.is_active} onChange={(e) => set("is_active", e.target.checked)} className="w-4 h-4 rounded" />
-          <span className="text-sm font-medium text-gray-700">Active player</span>
+          <span className="text-sm font-medium text-zinc-300">Active player</span>
         </label>
-        {error && <div className="text-sm text-vanguard-crimson bg-vanguard-crimson/10 rounded-lg px-3 py-2">{error}</div>}
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={form.is_free_agent} onChange={(e) => set("is_free_agent", e.target.checked)} className="w-4 h-4 rounded" />
+          <span className="text-sm font-medium text-zinc-300">
+            Free agent <span className="text-zinc-500 font-normal">— listed on the open recruitment market for coaches to invite</span>
+          </span>
+        </label>
+        {error && <div className="text-sm text-fenrix-crimson bg-fenrix-crimson/10 rounded-lg px-3 py-2">{error}</div>}
         <div className="flex gap-3 pt-2">
           <button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">
             {saving ? "Saving..." : "Save Changes"}
@@ -171,15 +184,15 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-100 overflow-hidden">
+    <div className="bg-zinc-900/70 backdrop-blur-xl rounded-xl border border-white/10 overflow-hidden">
       <div className="flex border-b border-gray-100">
         {["League", "Team", "Details"].map((label, i) => {
           const n = i + 1;
           const done = step > n;
           const active = step === n;
           return (
-            <div key={n} className={`flex-1 flex items-center gap-2 px-4 py-3 text-sm font-medium ${active ? "text-vanguard-volt bg-vanguard-volt/10" : done ? "text-green-500" : "text-zinc-500"}`}>
-              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${active ? "bg-vanguard-volt text-black" : done ? "bg-green-500/15 text-green-500" : "bg-zinc-800"}`}>
+            <div key={n} className={`flex-1 flex items-center gap-2 px-4 py-3 text-sm font-medium ${active ? "text-fenrix-volt bg-fenrix-volt/10" : done ? "text-green-500" : "text-zinc-500"}`}>
+              <span className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold ${active ? "bg-fenrix-volt text-black" : done ? "bg-green-500/15 text-green-500" : "bg-zinc-800"}`}>
                 {done ? "✓" : n}
               </span>
               {label}
@@ -191,15 +204,15 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
       <div className="p-6">
         {step === 1 && (
           <div className="space-y-3">
-            <p className="font-semibold text-gray-700 mb-4">Which league is this player in?</p>
+            <p className="font-semibold text-zinc-300 mb-4">Which league is this player in?</p>
             {sports.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 onClick={() => { setSelectedSport(s.slug); setForm((f) => ({ ...f, team_id: "" })); setStep(2); }}
-                className="w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-zinc-100 dark:border-zinc-800 hover:border-vanguard-volt hover:bg-vanguard-volt/10 dark:hover:bg-vanguard-volt/10 transition-all text-left"
+                className="w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-zinc-100 dark:border-zinc-800 hover:border-fenrix-volt hover:bg-fenrix-volt/10 dark:hover:bg-fenrix-volt/10 transition-all text-left"
               >
-                <span className="grid place-items-center h-12 w-12 rounded-2xl bg-vanguard-volt/10 dark:bg-vanguard-volt/20 text-vanguard-volt dark:text-vanguard-volt">
+                <span className="grid place-items-center h-12 w-12 rounded-2xl bg-fenrix-volt/10 dark:bg-fenrix-volt/20 text-fenrix-volt dark:text-fenrix-volt">
                   <SportIcon slug={s.slug} className="h-6 w-6" />
                 </span>
                 <div>
@@ -214,18 +227,18 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
         {step === 2 && (
           <div className="space-y-3">
             <div className="flex items-center gap-3 mb-4">
-              <button type="button" onClick={() => setStep(1)} className="text-sm text-gray-400 hover:text-gray-600">← Back</button>
-              <p className="font-semibold text-gray-700">Which team?</p>
+              <button type="button" onClick={() => setStep(1)} className="text-sm text-zinc-500 hover:text-zinc-300">← Back</button>
+              <p className="font-semibold text-zinc-300">Which team?</p>
             </div>
             {teamsForSport.length === 0 ? (
-              <p className="text-gray-400 text-sm">No teams added for this sport yet. <a href="/admin/teams/new" className="text-vanguard-volt underline">Add a team first.</a></p>
+              <p className="text-gray-400 text-sm">No teams added for this sport yet. <a href="/admin/teams/new" className="text-fenrix-volt underline">Add a team first.</a></p>
             ) : (
               teamsForSport.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => { set("team_id", t.id); setStep(3); }}
-                  className="w-full flex items-center gap-4 p-4 rounded-xl border-2 border-zinc-100 dark:border-zinc-800 hover:border-vanguard-volt hover:bg-vanguard-volt/10 transition-all text-left"
+                  className="w-full flex items-center gap-4 p-4 rounded-xl border-2 border-zinc-100 dark:border-zinc-800 hover:border-fenrix-volt hover:bg-fenrix-volt/10 transition-all text-left"
                 >
                   <div className="w-10 h-10 rounded-full border-2 border-white shadow flex-shrink-0" style={{ background: t.primary_color }} />
                   <div>
@@ -241,10 +254,10 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
         {step === 3 && (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="flex items-center gap-3 mb-4">
-              <button type="button" onClick={() => setStep(2)} className="text-sm text-gray-400 hover:text-gray-600">← Back</button>
+              <button type="button" onClick={() => setStep(2)} className="text-sm text-zinc-500 hover:text-zinc-300">← Back</button>
               <div className="flex items-center gap-2">
                 <div className="w-6 h-6 rounded-full" style={{ background: teams.find((t) => t.id === form.team_id)?.primary_color ?? "#ccc" }} />
-                <p className="font-semibold text-gray-700">{teams.find((t) => t.id === form.team_id)?.name}</p>
+                <p className="font-semibold text-zinc-300">{teams.find((t) => t.id === form.team_id)?.name}</p>
               </div>
             </div>
             <div>
@@ -274,7 +287,7 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
               <input className="input" list="positions-create-sec" value={form.secondary_position} onChange={(e) => set("secondary_position", e.target.value)} placeholder="e.g. SG" />
               <datalist id="positions-create-sec">{positions.map((p) => <option key={p} value={p} />)}</datalist>
             </div>
-            {error && <div className="text-sm text-vanguard-crimson bg-vanguard-crimson/10 rounded-lg px-3 py-2">{error}</div>}
+            {error && <div className="text-sm text-fenrix-crimson bg-fenrix-crimson/10 rounded-lg px-3 py-2">{error}</div>}
             <div className="flex gap-3 pt-2">
               <button type="submit" disabled={saving} className="btn-primary disabled:opacity-50">
                 {saving ? "Saving..." : "Add Player"}
@@ -305,7 +318,7 @@ function PlayerPhotoField({
     <div>
       <label className="label">Player Photo</label>
       <div className="flex items-center gap-3">
-        <div className="w-16 h-16 rounded-full border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center text-xs font-bold text-gray-400">
+        <div className="w-16 h-16 rounded-full border border-white/10 bg-white/5 overflow-hidden flex items-center justify-center text-xs font-bold text-zinc-500">
           {previewUrl ? (
             <img src={previewUrl} alt="" className="w-full h-full object-cover" />
           ) : (

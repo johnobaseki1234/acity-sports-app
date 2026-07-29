@@ -1,23 +1,33 @@
+﻿"use client";
+
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { MapPin } from "lucide-react";
 import type { Match } from "@/lib/supabase/types";
-import { formatMatchTime } from "@/lib/utils/match";
+import { formatMatchTime, periodShortTag } from "@/lib/utils/match";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { FriendlyBadge } from "@/components/ui/FriendlyBadge";
 
 type Props = { match: Match };
 
 export function MatchCard({ match }: Props) {
+  const router = useRouter();
   const isLive = match.status === "live" || match.status === "halftime";
   const isFinished = match.status === "finished";
   const showScore = isLive || isFinished;
 
   return (
-    <Link
-      href={`/match/${match.id}`}
-      className={`group relative block bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border rounded-3xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl ${
+    <div
+      role="link"
+      tabIndex={0}
+      onClick={() => router.push(`/match/${match.id}`)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") router.push(`/match/${match.id}`);
+      }}
+      className={`group relative block cursor-pointer bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border rounded-3xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl ${
         isLive
-          ? "border-vanguard-volt/40 live-glow"
-          : "border-zinc-200 dark:border-zinc-800 hover:border-vanguard-volt/40"
+          ? "border-fenrix-volt/40 live-glow"
+          : "border-zinc-200 dark:border-zinc-800 hover:border-fenrix-volt/40"
       }`}
     >
       {/* Team-colour accent bar */}
@@ -30,8 +40,14 @@ export function MatchCard({ match }: Props) {
       <div className="flex items-center justify-between mb-3 pl-3">
         <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-400 dark:text-zinc-500 truncate">
           <SportIcon slug={match.season?.sport?.slug} className="h-4 w-4 shrink-0" />
-          <span className="truncate">{match.season?.name}</span>
-          {match.matchday ? <span className="text-zinc-300 dark:text-zinc-600">· MD{match.matchday}</span> : null}
+          {match.match_type === "friendly" ? (
+            <FriendlyBadge />
+          ) : (
+            <>
+              <span className="truncate">{match.season?.name}</span>
+              {match.matchday ? <span className="text-zinc-300 dark:text-zinc-600">· MD{match.matchday}</span> : null}
+            </>
+          )}
         </span>
         <StatusBadge match={match} />
       </div>
@@ -44,7 +60,7 @@ export function MatchCard({ match }: Props) {
           {showScore ? (
             <div
               className={`text-4xl sm:text-5xl font-black tracking-tight tabular-nums leading-none ${
-                isLive ? "text-vanguard-volt dark:text-vanguard-volt" : "text-zinc-900 dark:text-white"
+                isLive ? "text-fenrix-volt dark:text-fenrix-volt" : "text-zinc-900 dark:text-white"
               }`}
             >
               {match.home_score}
@@ -67,22 +83,41 @@ export function MatchCard({ match }: Props) {
           <MapPin className="h-3 w-3" /> {match.venue}
         </div>
       )}
-    </Link>
+    </div>
   );
 }
 
-function TeamSide({ team }: { team?: { name: string; short_name: string; primary_color: string } }) {
+function TeamSide({ team }: { team?: { name: string; short_name: string; slug?: string; primary_color: string; logo_url?: string | null } }) {
   return (
     <div className="min-w-0 flex flex-col items-center gap-2 text-center">
-      <span
-        className="grid place-items-center h-12 w-12 shrink-0 rounded-2xl text-xs font-black text-white shadow-md"
-        style={{ background: team?.primary_color ?? "#52525b" }}
-      >
-        {team?.short_name?.slice(0, 3).toUpperCase()}
-      </span>
-      <span className="block w-full font-bold text-xs sm:text-sm text-zinc-900 dark:text-white leading-tight truncate">
-        {team?.name ?? team?.short_name}
-      </span>
+      {team?.logo_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={team.logo_url}
+          alt=""
+          className="h-12 w-12 shrink-0 rounded-2xl object-contain bg-white/5 border border-black/5 dark:border-white/10 shadow-md"
+        />
+      ) : (
+        <span
+          className="grid place-items-center h-12 w-12 shrink-0 rounded-2xl text-xs font-black text-white shadow-md"
+          style={{ background: team?.primary_color ?? "#52525b" }}
+        >
+          {team?.short_name?.slice(0, 3).toUpperCase()}
+        </span>
+      )}
+      {team?.slug ? (
+        <Link
+          href={`/team/${team.slug}`}
+          onClick={(e) => e.stopPropagation()}
+          className="block w-full font-bold text-xs sm:text-sm text-zinc-900 dark:text-white leading-tight truncate hover:underline"
+        >
+          {team?.name ?? team?.short_name}
+        </Link>
+      ) : (
+        <span className="block w-full font-bold text-xs sm:text-sm text-zinc-900 dark:text-white leading-tight truncate">
+          {team?.name ?? team?.short_name}
+        </span>
+      )}
     </div>
   );
 }
@@ -93,14 +128,15 @@ function StatusBadge({ match }: { match: Match }) {
   if (match.status === "live") {
     const isOT = sportSlug === "basketball" && match.current_period > 4;
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-vanguard-volt/10 dark:bg-vanguard-volt/20 text-vanguard-volt dark:text-vanguard-volt text-[11px] font-bold px-2.5 py-1 animate-pulse">
-        <span className="h-1.5 w-1.5 rounded-full bg-vanguard-volt dark:bg-vanguard-volt" />
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-fenrix-volt/10 dark:bg-fenrix-volt/20 text-fenrix-volt dark:text-fenrix-volt text-[11px] font-bold px-2.5 py-1 animate-pulse">
+        <span className="h-1.5 w-1.5 rounded-full bg-fenrix-volt dark:bg-fenrix-volt" />
         LIVE{isOT ? ` · OT${match.current_period - 4}` : ""}
       </span>
     );
   }
   if (match.status === "halftime") {
-    const label = sportSlug === "basketball" ? "BREAK" : sportSlug === "volleyball" ? "SET BREAK" : "HT";
+    // basketball → Q1 / HT / Q3 (which quarter just ended); football → HT; volleyball → SB
+    const label = periodShortTag(match);
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 dark:bg-amber-500/20 text-amber-700 dark:text-amber-300 text-[11px] font-bold px-2.5 py-1">
         <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />

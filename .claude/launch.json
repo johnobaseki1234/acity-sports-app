@@ -7,6 +7,12 @@
       "runtimeArgs": ["run", "dev"],
       "port": 3000,
       "autoPort": true
+    },
+    {
+      "name": "showcase-static",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["--yes", "serve", "scripts/showcase", "-l", "3005", "--no-clipboard"],
+      "port": 3005
     }
   ]
 }

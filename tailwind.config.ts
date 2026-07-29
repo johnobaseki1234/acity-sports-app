@@ -6,7 +6,7 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        vanguard: {
+        fenrix: {
           charcoal: "#0D0E10",
           volt: "#CCFF00",
           crimson: "#E50914",

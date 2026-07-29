@@ -1,11 +1,12 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Play } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SportIcon } from "@/components/ui/SportIcon";
-import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
+import { formatMatchDate, formatMatchTime, periodShortTag } from "@/lib/utils/match";
+import { FriendlyBadge } from "@/components/ui/FriendlyBadge";
 import type { Match } from "@/lib/supabase/types";
 
 type Props = { matches: Match[] };
@@ -18,21 +19,6 @@ const STATUS_ORDER: Record<string, number> = {
   postponed: 3,
   cancelled: 3,
 };
-
-/** Compact period tag: Q3 / OT / 1H / HT / S2 / FT — FlashScore style. */
-function periodTag(m: Match): string {
-  const slug = m.season?.sport?.slug;
-  if (m.status === "finished") return "FT";
-  if (m.status === "postponed") return "PPD";
-  if (m.status === "cancelled") return "CANC";
-  if (m.status === "halftime") return slug === "volleyball" ? "SB" : "HT";
-  if (m.status === "live") {
-    if (slug === "basketball") return m.current_period > 4 ? `OT${m.current_period - 4 > 1 ? m.current_period - 4 : ""}` : `Q${m.current_period}`;
-    if (slug === "football") return m.current_period === 1 ? "1H" : "2H";
-    return `S${m.current_period}`;
-  }
-  return "";
-}
 
 export function LeagueFeed({ matches: initialMatches }: Props) {
   const supabase = createClient();
@@ -63,13 +49,14 @@ export function LeagueFeed({ matches: initialMatches }: Props) {
   }, [initialMatches]);
 
   const leagues = useMemo(() => {
-    const groups = new Map<string, { name: string; sportSlug?: string; matches: Match[] }>();
+    const groups = new Map<string, { name: string; sportSlug?: string; isFriendlies?: boolean; matches: Match[] }>();
     for (const m of matches) {
       const key = m.season?.id ?? "unknown";
       if (!groups.has(key)) {
         groups.set(key, {
           name: m.season?.name ?? "Unscheduled",
           sportSlug: m.season?.sport?.slug,
+          isFriendlies: m.match_type === "friendly" || m.season?.is_friendlies === true,
           matches: [],
         });
       }
@@ -109,12 +96,13 @@ export function LeagueFeed({ matches: initialMatches }: Props) {
           >
             {/* League row header */}
             <div className="flex items-center gap-2 px-4 py-2.5 border-b border-white/10 bg-white/[0.03]">
-              <SportIcon slug={league.sportSlug} className="h-4 w-4 text-vanguard-volt shrink-0" />
+              <SportIcon slug={league.sportSlug} className="h-4 w-4 text-fenrix-volt shrink-0" />
               <h2 className="text-xs font-black uppercase tracking-wider text-zinc-200 truncate">
                 {league.name}
               </h2>
+              {league.isFriendlies && <FriendlyBadge label="Exhibition" />}
               {liveCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-vanguard-volt text-black text-[10px] font-black px-2 py-0.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-fenrix-volt text-black text-[10px] font-black px-2 py-0.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-black animate-pulse" />
                   {liveCount} LIVE
                 </span>
@@ -140,7 +128,7 @@ function MatchStrip({ match }: { match: Match }) {
   const isLive = match.status === "live" || match.status === "halftime";
   const isFinished = match.status === "finished";
   const showScore = isLive || isFinished;
-  const tag = periodTag(match);
+  const tag = periodShortTag(match);
   const homeWin = isFinished && match.home_score > match.away_score;
   const awayWin = isFinished && match.away_score > match.home_score;
 
@@ -148,17 +136,17 @@ function MatchStrip({ match }: { match: Match }) {
     <Link
       href={`/match/${match.id}`}
       className={`group grid grid-cols-[52px_1fr_auto_20px] items-center gap-2 px-3 py-2 transition-colors hover:bg-white/[0.04] ${
-        isLive ? "bg-vanguard-volt/[0.04]" : ""
+        isLive ? "bg-fenrix-volt/[0.04]" : ""
       }`}
     >
       {/* Status column */}
       <div className="text-center">
         {isLive ? (
           <>
-            <span className="block text-[11px] font-black text-vanguard-volt animate-pulse">
+            <span className="block text-[11px] font-black text-fenrix-volt animate-pulse">
               {tag}
             </span>
-            <span className="mx-auto mt-1 block h-1 w-4 rounded-full bg-vanguard-volt" />
+            <span className="mx-auto mt-1 block h-1 w-4 rounded-full bg-fenrix-volt" />
           </>
         ) : isFinished ? (
           <span className="text-[11px] font-bold text-zinc-500">{tag}</span>
@@ -195,21 +183,21 @@ function MatchStrip({ match }: { match: Match }) {
           <>
             <div
               className={`text-sm font-black leading-5 ${
-                isLive ? "text-vanguard-volt" : homeWin ? "text-white" : "text-zinc-400"
+                isLive ? "text-fenrix-volt" : homeWin ? "text-white" : "text-zinc-400"
               }`}
             >
               {match.home_score}
             </div>
             <div
               className={`text-sm font-black leading-5 ${
-                isLive ? "text-vanguard-volt" : awayWin ? "text-white" : "text-zinc-400"
+                isLive ? "text-fenrix-volt" : awayWin ? "text-white" : "text-zinc-400"
               }`}
             >
               {match.away_score}
             </div>
           </>
         ) : (
-          <span className="grid place-items-center h-7 w-7 rounded-lg bg-white/5 border border-white/10 text-zinc-500 group-hover:text-vanguard-volt group-hover:border-vanguard-volt/40 transition-colors">
+          <span className="grid place-items-center h-7 w-7 rounded-lg bg-white/5 border border-white/10 text-zinc-500 group-hover:text-fenrix-volt group-hover:border-fenrix-volt/40 transition-colors">
             <Play className="h-3 w-3" />
           </span>
         )}

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useState, useEffect } from "react";
 import { Radio } from "lucide-react";
@@ -37,10 +37,10 @@ export function LiveScoreboard({ initialLive, sportSlug }: Props) {
   return (
     <section>
       <div className="flex items-center gap-2.5 mb-3.5 px-0.5">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-vanguard-volt text-black text-[11px] font-bold px-2.5 py-1">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-fenrix-volt text-black text-[11px] font-bold px-2.5 py-1">
           <Radio className="h-3.5 w-3.5 animate-pulse" /> LIVE NOW
         </span>
-        <span className="rounded-full bg-vanguard-volt/10 dark:bg-vanguard-volt/20 text-vanguard-volt dark:text-vanguard-volt text-xs font-bold px-2 py-0.5">
+        <span className="rounded-full bg-fenrix-volt/10 dark:bg-fenrix-volt/20 text-fenrix-volt dark:text-fenrix-volt text-xs font-bold px-2 py-0.5">
           {liveMatches.length}
         </span>
       </div>

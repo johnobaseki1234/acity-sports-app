@@ -1,5 +1,6 @@
-"use client";
+﻿"use client";
 
+import { useState, useEffect } from "react";
 import { X } from "lucide-react";
 import type { Player } from "@/lib/supabase/types";
 
@@ -12,6 +13,31 @@ type Props = {
 };
 
 export function PlayerPicker({ players, teamName, eventLabel, onSelect, onCancel }: Props) {
+  // Keyboard fast-path: type a jersey number then Enter to pick that player.
+  const [typed, setTyped] = useState("");
+  const match = typed ? players.find((p) => String(p.jersey_number) === typed) : undefined;
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key >= "0" && e.key <= "9") {
+        e.preventDefault();
+        setTyped((prev) => (prev + e.key).slice(0, 3));
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        setTyped((prev) => prev.slice(0, -1));
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        const hit = players.find((p) => String(p.jersey_number) === typed);
+        if (hit) onSelect(hit);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        onCancel();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [typed, players, onSelect, onCancel]);
+
   return (
     <div className="fixed inset-0 bg-black/70 z-50 flex items-end">
       <div className="bg-gray-800 w-full rounded-t-2xl max-h-[70vh] flex flex-col">
@@ -19,9 +45,19 @@ export function PlayerPicker({ players, teamName, eventLabel, onSelect, onCancel
         <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
           <div>
             <p className="font-bold text-white">{eventLabel}</p>
-            <p className="text-xs text-gray-400">{teamName} — select player</p>
+            <p className="text-xs text-gray-400">
+              {teamName} — select player
+              <span className="ml-1 hidden sm:inline text-gray-500">· type jersey # + Enter</span>
+            </p>
           </div>
-          <button onClick={onCancel} aria-label="Close" className="grid place-items-center h-8 w-8 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700 transition"><X className="h-5 w-5" /></button>
+          <div className="flex items-center gap-2">
+            {typed && (
+              <span className={`grid place-items-center h-8 min-w-8 px-2 rounded-lg font-black tabular-nums ${match ? "bg-fenrix-volt text-black" : "bg-gray-700 text-gray-300"}`}>
+                {typed}{match ? ` ${match.name.split(" ")[0]}` : ""}
+              </span>
+            )}
+            <button onClick={onCancel} aria-label="Close" className="grid place-items-center h-8 w-8 rounded-lg text-gray-400 hover:text-white hover:bg-gray-700 transition"><X className="h-5 w-5" /></button>
+          </div>
         </div>
 
         {/* Player list */}
@@ -33,7 +69,7 @@ export function PlayerPicker({ players, teamName, eventLabel, onSelect, onCancel
               <button
                 key={p.id}
                 onClick={() => onSelect(p)}
-                className="w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-700 active:bg-gray-600 transition-colors border-b border-gray-700/50"
+                className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-gray-700 active:bg-gray-600 transition-colors border-b border-gray-700/50 ${match?.id === p.id ? "bg-fenrix-volt/15 ring-1 ring-fenrix-volt/50" : ""}`}
               >
                 <div className="w-9 h-9 bg-gray-600 rounded-full flex items-center justify-center text-sm font-bold text-white shrink-0">
                   {p.jersey_number}

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { Sparkles } from "lucide-react";
@@ -22,7 +22,7 @@ export function SportFilters({ activeSport }: { activeSport?: string }) {
             href={href}
             className={`shrink-0 h-14 px-6 rounded-2xl flex items-center gap-2.5 font-semibold text-sm transition-all duration-300 active:scale-95 ${
               active
-                ? "bg-vanguard-volt text-black shadow-lg shadow-vanguard-volt/25 scale-[1.03]"
+                ? "bg-fenrix-volt text-black shadow-lg shadow-fenrix-volt/25 scale-[1.03]"
                 : "glass text-zinc-600 dark:text-zinc-300 hover:scale-105 hover:shadow-md"
             }`}
           >

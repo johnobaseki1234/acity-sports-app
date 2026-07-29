@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { computeSingleGameStats } from "./singleGameStats";
+import type { MatchEvent, Sport } from "@/lib/supabase/types";
+
+const football = {
+  slug: "football",
+  scoring_rules: { goal: 1, own_goal: 1, penalty_scored: 1 },
+  event_types: [
+    { type: "goal", label: "Goal", affects_score: true, color: "green" },
+    { type: "own_goal", label: "Own Goal", affects_score: true, color: "red" },
+    { type: "penalty_scored", label: "Penalty Goal", affects_score: true, color: "green" },
+  ],
+} as unknown as Sport;
+
+let seq = 0;
+const ev = (over: Partial<MatchEvent>): MatchEvent =>
+  ({
+    id: `e${seq++}`,
+    event_type: "goal",
+    player_id: "p1",
+    assist_player_id: null,
+    voided_at: null,
+    details: null,
+    ...over,
+  }) as MatchEvent;
+
+const stats = (events: MatchEvent[]) => computeSingleGameStats("p1", events, football);
+
+describe("shots", () => {
+  it("counts a goal as a shot and a shot on target", () => {
+    const s = stats([ev({ event_type: "goal" })]);
+    expect(s.score).toBe(1);
+    expect(s.shots).toBe(1);
+    expect(s.shotsOnTarget).toBe(1);
+  });
+
+  it("counts a scored penalty as a shot on target", () => {
+    const s = stats([ev({ event_type: "penalty_scored" })]);
+    expect(s.shots).toBe(1);
+    expect(s.shotsOnTarget).toBe(1);
+  });
+
+  it("counts an on-target attempt that did not score", () => {
+    const s = stats([ev({ event_type: "shot_on_target" })]);
+    expect(s.shots).toBe(1);
+    expect(s.shotsOnTarget).toBe(1);
+    expect(s.score).toBe(0);
+  });
+
+  it("counts an off-target attempt as a shot only", () => {
+    const s = stats([ev({ event_type: "shot_missed" })]);
+    expect(s.shots).toBe(1);
+    expect(s.shotsOnTarget).toBe(0);
+  });
+
+  it("counts a missed penalty as a shot only", () => {
+    const s = stats([ev({ event_type: "penalty_miss" })]);
+    expect(s.shots).toBe(1);
+    expect(s.shotsOnTarget).toBe(0);
+  });
+
+  it("never counts an own goal as the scorer's goal or shot", () => {
+    const s = stats([ev({ event_type: "own_goal" })]);
+    expect(s.score).toBe(0);
+    expect(s.shots).toBe(0);
+  });
+});
+
+describe("defensive actions", () => {
+  it("counts the live 'tackle' event type", () => {
+    expect(stats([ev({ event_type: "tackle" })]).tackles).toBe(1);
+  });
+
+  it("still counts legacy 'tackle_won' rows", () => {
+    expect(stats([ev({ event_type: "tackle_won" })]).tackles).toBe(1);
+  });
+
+  it("counts interceptions", () => {
+    expect(stats([ev({ event_type: "interception" })]).interceptions).toBe(1);
+  });
+
+  it("counts saves", () => {
+    expect(stats([ev({ event_type: "save" })]).saves).toBe(1);
+  });
+
+  it("counts clearances", () => {
+    expect(stats([ev({ event_type: "clearance" })]).clearances).toBe(1);
+  });
+
+  // The headline data-integrity rule: a blocked shot is its own action and
+  // must never leak into the tackle or interception tallies.
+  it("keeps a blocked shot separate from tackles and interceptions", () => {
+    const s = stats([ev({ event_type: "shot_blocked" })]);
+    expect(s.shotsBlocked).toBe(1);
+    expect(s.shots).toBe(1);
+    expect(s.tackles).toBe(0);
+    expect(s.interceptions).toBe(0);
+    expect(s.clearances).toBe(0);
+  });
+
+  it("does not count a blocked shot as on target", () => {
+    expect(stats([ev({ event_type: "shot_blocked" })]).shotsOnTarget).toBe(0);
+  });
+
+  it("keeps a tackle from counting as an interception or a block", () => {
+    const s = stats([ev({ event_type: "tackle" })]);
+    expect(s.tackles).toBe(1);
+    expect(s.interceptions).toBe(0);
+    expect(s.shotsBlocked).toBe(0);
+  });
+});
+
+describe("shot outcome breakdown", () => {
+  it("splits attempts into on target, off target and blocked", () => {
+    const s = stats([
+      ev({ event_type: "goal" }),
+      ev({ event_type: "shot_on_target" }),
+      ev({ event_type: "shot_missed" }),
+      ev({ event_type: "shot_blocked" }),
+    ]);
+    expect(s.shots).toBe(4);
+    expect(s.shotsOnTarget).toBe(2); // goal + saved attempt
+    expect(s.shotsOffTarget).toBe(1);
+    expect(s.shotsBlocked).toBe(1);
+  });
+});
+
+describe("cards", () => {
+  it("tracks yellow and red cards separately from fouls", () => {
+    const s = stats([ev({ event_type: "yellow_card" }), ev({ event_type: "red_card" })]);
+    expect(s.yellowCards).toBe(1);
+    expect(s.redCards).toBe(1);
+    expect(s.fouls).toBe(2);
+  });
+});
+
+describe("ledger integrity", () => {
+  it("ignores voided events", () => {
+    const s = stats([ev({ event_type: "goal", voided_at: "2026-01-01T00:00:00Z" })]);
+    expect(s.score).toBe(0);
+    expect(s.shots).toBe(0);
+  });
+
+  it("ignores another player's events but credits their assists", () => {
+    const s = stats([ev({ event_type: "goal", player_id: "p2", assist_player_id: "p1" })]);
+    expect(s.score).toBe(0);
+    expect(s.assists).toBe(1);
+  });
+});

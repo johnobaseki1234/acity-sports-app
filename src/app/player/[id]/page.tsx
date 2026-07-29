@@ -1,8 +1,16 @@
 import { createClient } from "../../../lib/supabase/server";
 import { notFound } from "next/navigation";
-import Link from "next/link";
-import { ArrowLeft, Trophy, Award, Activity } from "lucide-react";
-import { PlayerStatsTabs, type SportStatBlock } from "./PlayerStatsTabs";
+import { Trophy, Award, Activity } from "lucide-react";
+import { PlayerStatsTabs, type SportStatBlock, type StatLine } from "./PlayerStatsTabs";
+import { humanizeEventType } from "../../../lib/utils/humanizeEventType";
+import FollowButton from "../../../components/ui/FollowButton";
+import { BackButton } from "../../../components/ui/BackButton";
+import {
+  computeBasketballAverages,
+  rankAcross,
+  rankLabel,
+  type BasketballAverages,
+} from "../../../lib/stats/leagueRanks";
 
 interface PlayerPageProps {
   params: Promise<{ id: string }>;
@@ -26,66 +34,65 @@ function one<T>(value: T | T[] | null | undefined): T | undefined {
   return Array.isArray(value) ? value[0] : value ?? undefined;
 }
 
-function aggregate(sportSlug: string, events: RawEvent[]): { label: string; value: number }[] {
-  if (sportSlug === "basketball") {
-    let points = 0, rebounds = 0, assists = 0, steals = 0, blocks = 0;
-    for (const e of events) {
-      switch (e.event_type) {
-        case "points_2": points += 2; break;
-        case "points_3": points += 3; break;
-        case "free_throw_made": points += 1; break;
-        case "rebound":
-        case "rebound_offensive":
-        case "rebound_defensive": rebounds++; break;
-        case "assist": assists++; break;
-        case "steal": steals++; break;
-        case "block": blocks++; break;
-      }
+/** Volleyball keeps its event-derived tallies; basketball/football lines come from the league stat views. */
+function aggregateVolleyball(events: RawEvent[]): StatLine[] {
+  let kills = 0, aces = 0, blocks = 0, points = 0;
+  for (const e of events) {
+    switch (e.event_type) {
+      case "kill": kills++; points++; break;
+      case "ace": aces++; points++; break;
+      case "block": blocks++; points++; break; // combined tally
+      case "point": points++; break;
     }
-    return [
-      { label: "Points", value: points },
-      { label: "Rebounds", value: rebounds },
-      { label: "Assists", value: assists },
-      { label: "Steals", value: steals },
-      { label: "Blocks", value: blocks },
-    ];
   }
-  if (sportSlug === "football") {
-    let goals = 0, assists = 0, yellow = 0, red = 0;
-    for (const e of events) {
-      switch (e.event_type) {
-        case "goal":
-        case "penalty_scored": goals++; break;
-        case "assist": assists++; break;
-        case "yellow_card": yellow++; break;
-        case "red_card": red++; break;
-      }
-    }
-    return [
-      { label: "Goals", value: goals },
-      { label: "Assists", value: assists },
-      { label: "Yellow Cards", value: yellow },
-      { label: "Red Cards", value: red },
-    ];
-  }
-  if (sportSlug === "volleyball") {
-    let kills = 0, aces = 0, blocks = 0, points = 0;
-    for (const e of events) {
-      switch (e.event_type) {
-        case "kill": kills++; points++; break;
-        case "ace": aces++; points++; break;
-        case "block": blocks++; block_point: points++; break; // combined tally
-        case "point": points++; break;
-      }
-    }
-    return [
-      { label: "Points", value: points },
-      { label: "Kills", value: kills },
-      { label: "Aces", value: aces },
-      { label: "Blocks", value: blocks },
-    ];
-  }
-  return [];
+  return [
+    { label: "Points", value: points },
+    { label: "Kills", value: kills },
+    { label: "Aces", value: aces },
+    { label: "Blocks", value: blocks },
+  ];
+}
+
+/**
+ * Basketball engine: strict per-game averages — never seasonal totals — with
+ * the player's exact league-wide rank rendered under every qualifying value.
+ */
+function basketballStatLines(mine: BasketballAverages, pool: BasketballAverages[]): StatLine[] {
+  const ranked = mine.games > 0;
+  const sub = (values: (number | null)[], value: number | null) =>
+    ranked ? rankLabel(rankAcross(values, value)) : undefined;
+
+  return [
+    { label: "PPG", value: mine.ppg, sub: sub(pool.map((a) => a.ppg), mine.ppg) },
+    { label: "RPG", value: mine.rpg, sub: sub(pool.map((a) => a.rpg), mine.rpg) },
+    { label: "APG", value: mine.apg, sub: sub(pool.map((a) => a.apg), mine.apg) },
+    { label: "BPG", value: mine.bpg, sub: sub(pool.map((a) => a.bpg), mine.bpg) },
+    { label: "SPG", value: mine.spg, sub: sub(pool.map((a) => a.spg), mine.spg) },
+    {
+      label: "FT%",
+      value: mine.ftPct ?? "—",
+      sub: mine.ftPct != null ? sub(pool.map((a) => a.ftPct), mine.ftPct) : "Min 5 attempts",
+    },
+    {
+      label: "3PT%",
+      value: mine.tpPct ?? "—",
+      sub: mine.tpPct != null ? sub(pool.map((a) => a.tpPct), mine.tpPct) : "Min 5 attempts",
+    },
+  ];
+}
+
+/** Football engine: cumulative season totals only — Golden Boot / Golden Glove metrics. */
+function footballStatLines(row: Record<string, unknown> | undefined): StatLine[] {
+  const n = (key: string) => {
+    const v = row?.[key];
+    return typeof v === "number" ? v : 0;
+  };
+  return [
+    { label: "Goals", value: n("goals") },
+    { label: "Assists", value: n("assists") },
+    { label: "Saves", value: n("saves") },
+    { label: "Clean Sheets", value: n("clean_sheets") },
+  ];
 }
 
 const EVENT_SELECT = `
@@ -138,6 +145,23 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
     if (linked && linked.length > 0) records = linked;
   }
 
+  // League stat views — the same source the League Leaders boards read from,
+  // so profile numbers and leaderboards can never disagree.
+  const [{ data: statRows }, { data: countRows }] = await Promise.all([
+    supabase.from("player_stats").select("*"),
+    supabase.from("player_game_counts").select("player_id, games_played"),
+  ]);
+  const allStats = (statRows ?? []) as Record<string, unknown>[];
+  const gameCounts = new Map<string, number>(
+    (countRows ?? []).map((c) => [c.player_id as string, (c.games_played as number) ?? 0])
+  );
+
+  // League-wide basketball average pool — the ranking universe.
+  const basketballPool = allStats
+    .filter((r) => r.sport_slug === "basketball")
+    .map((r) => computeBasketballAverages(r, gameCounts.get(String(r.player_id)) ?? 0))
+    .filter((a) => a.games > 0);
+
   const blocks: SportStatBlock[] = [];
   for (const rec of records) {
     const sport = await getTeamSport(supabase, rec.team_id);
@@ -150,22 +174,37 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
       .order("created_at", { ascending: false });
 
     const rawEvents = (events ?? []) as unknown as RawEvent[];
+    const viewRow = allStats.find((r) => String(r.player_id) === rec.id);
+
+    let stats: StatLine[];
+    if (sport.slug === "basketball") {
+      const mine =
+        basketballPool.find((a) => a.playerId === rec.id) ??
+        computeBasketballAverages(viewRow ?? { player_id: rec.id }, gameCounts.get(rec.id) ?? 0);
+      stats = basketballStatLines(mine, basketballPool);
+    } else if (sport.slug === "football") {
+      stats = footballStatLines(viewRow);
+    } else {
+      stats = aggregateVolleyball(rawEvents);
+    }
+
     blocks.push({
       sportSlug: sport.slug,
       sportName: sport.name,
       sportIcon: sport.icon,
       teamName: rec.team?.name ?? "",
       playerId: rec.id,
-      stats: aggregate(sport.slug, rawEvents),
+      stats,
       // Season-long zone telemetry for the shot map (all this player's shots).
       zoneEvents: rawEvents.map((e) => ({
         player_id: rec.id,
         event_type: e.event_type,
         details: e.details,
       })),
-      events: rawEvents.map((e) => ({
+      // Recent form strictly capped at the last 10 ledger entries.
+      events: rawEvents.slice(0, 10).map((e) => ({
         id: e.id,
-        label: e.event_type.replaceAll("_", " "),
+        label: humanizeEventType(e.event_type),
         minute: e.match_minute,
         matchup: `${e.match?.home_team?.short_name ?? "?"} vs ${e.match?.away_team?.short_name ?? "?"}`,
       })),
@@ -173,31 +212,18 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
   }
 
   return (
-    <div className="min-h-screen bg-vanguard-charcoal text-zinc-100 py-10 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-fenrix-charcoal text-zinc-100 py-10 px-4 sm:px-6 lg:px-8">
       <div className="max-w-4xl mx-auto space-y-6">
 
-        {/* Navigation Link Wire — returns to the Box Score tab when that's where the click came from */}
-        {fromMatch ? (
-          <Link
-            href={`/match/${fromMatch}?tab=box`}
-            className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-zinc-500 hover:text-vanguard-volt transition-colors"
-          >
-            <ArrowLeft className="h-4 w-4 stroke-[2.5]" /> Back to Box Score
-          </Link>
-        ) : (
-          player.team && (
-            <Link
-              href={`/team/${player.team.slug}`}
-              className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-zinc-500 hover:text-vanguard-volt transition-colors"
-            >
-              <ArrowLeft className="h-4 w-4 stroke-[2.5]" /> Back to {player.team.name}
-            </Link>
-          )
-        )}
+        {/* History-pop back control — deep links fall back to box score / team page */}
+        <BackButton
+          fallbackHref={fromMatch ? `/match/${fromMatch}?tab=box` : player.team ? `/team/${player.team.slug}` : "/"}
+          label={fromMatch ? "Back to Box Score" : player.team ? `Back to ${player.team.name}` : "Back"}
+        />
 
         {/* Premium Profile Info Header Panel */}
         <div className="bg-zinc-900/70 border border-white/10 rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-6 relative overflow-hidden shadow-2xl">
-          <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-gradient-to-b from-vanguard-volt to-vanguard-crimson" />
+          <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-gradient-to-b from-fenrix-volt to-fenrix-crimson" />
 
           <div className="flex items-center gap-5">
             {player.photo_url ? (
@@ -219,23 +245,28 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
                   {player.name}
                 </h1>
                 {blocks.length > 1 && (
-                  <span className="text-[9px] font-black uppercase tracking-wider bg-vanguard-volt/10 text-vanguard-volt px-2 py-0.5 rounded-md flex items-center gap-1">
+                  <span className="text-[9px] font-black uppercase tracking-wider bg-fenrix-volt/10 text-fenrix-volt px-2 py-0.5 rounded-md flex items-center gap-1">
                     <Trophy className="h-2.5 w-2.5" /> Multi-Sport
                   </span>
                 )}
               </div>
               <p className="text-sm text-zinc-400 mt-1 font-medium">
-                {player.team?.name || "Independent"} · <span className="text-vanguard-volt font-semibold">{player.position || "Athlete"}</span>
+                {player.team?.name || "Independent"} · <span className="text-fenrix-volt font-semibold">{player.position || "Athlete"}</span>
                 {player.secondary_position ? ` / ${player.secondary_position}` : ""}
               </p>
+              <FollowButton entityType="player" entityId={player.id} followLabel="Follow Player" />
             </div>
           </div>
 
           <div className="shrink-0 flex items-center gap-3 bg-black/30 border border-white/10 px-4 py-3 rounded-xl">
-            <Award className="h-5 w-5 text-vanguard-volt" />
+            <Award className="h-5 w-5 text-fenrix-volt" />
             <div>
-              <span className="block text-[9px] font-black text-zinc-500 uppercase tracking-wider">Status Standing</span>
-              <span className="text-xs font-bold text-zinc-200">Active Roster Engine</span>
+              <span className="block text-[9px] font-black text-zinc-500 uppercase tracking-wider">Status</span>
+              <span className="text-xs font-bold text-zinc-200">
+                {player.status === "alumni" || player.status === "retired" || !player.is_active
+                  ? "Alumni — Team Record"
+                  : "Active Roster"}
+              </span>
             </div>
           </div>
         </div>
@@ -243,7 +274,7 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
         {/* Dynamic Presentation Component Tabs Area */}
         <div className="bg-zinc-900/70 border border-white/10 rounded-2xl p-4 sm:p-6">
           <div className="flex items-center gap-2 mb-4 border-b border-white/10 pb-3">
-            <Activity className="h-4 w-4 text-vanguard-volt" />
+            <Activity className="h-4 w-4 text-fenrix-volt" />
             <h3 className="text-xs font-black uppercase tracking-wider text-zinc-500">
               Aggregated Metrics & Historical Events Log
             </h3>

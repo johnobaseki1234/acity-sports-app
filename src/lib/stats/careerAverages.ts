@@ -17,6 +17,8 @@ export type CareerTotals = {
   rebounds?: number | null;
   steals?: number | null;
   blocks?: number | null;
+  shots_missed?: number | null;
+  tackles?: number | null;
 };
 
 /** Pure calculation — usable from both server and client contexts. */

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useMemo } from "react";
 import type { MatchEvent, Player, Sport, Team } from "@/lib/supabase/types";
@@ -116,7 +116,7 @@ function TeamCenterShell({
   );
 }
 
-/** Horizontal dual-bar comparison: volt for the leading side, crimson-tinted for trailing. */
+/** Horizontal dual-bar comparison: volt for the leading side, tactical grey for trailing. */
 function StatBar({
   label,
   home,
@@ -142,18 +142,18 @@ function StatBar({
   return (
     <div>
       <div className="flex items-center justify-between text-xs font-bold mb-1.5">
-        <span className={homeWins ? "text-vanguard-volt" : "text-zinc-300"}>{fmt(home)}</span>
+        <span className={homeWins ? "text-fenrix-volt" : "text-zinc-300"}>{fmt(home)}</span>
         <span className="text-[10px] font-black uppercase tracking-widest text-zinc-500">{label}</span>
-        <span className={awayWins ? "text-vanguard-volt" : "text-zinc-300"}>{fmt(away)}</span>
+        <span className={awayWins ? "text-fenrix-volt" : "text-zinc-300"}>{fmt(away)}</span>
       </div>
       <div className="flex h-1.5 rounded-full overflow-hidden bg-white/5">
         <div
-          className={`transition-all ${homeWins ? "bg-vanguard-volt" : "bg-zinc-600"}`}
+          className={`transition-all ${homeWins ? "bg-fenrix-volt" : "bg-zinc-600"}`}
           style={{ width: `${homePct}%` }}
         />
-        <div className="w-px bg-vanguard-charcoal" />
+        <div className="w-px bg-fenrix-charcoal" />
         <div
-          className={`ml-auto transition-all ${awayWins ? "bg-vanguard-volt" : "bg-zinc-600"}`}
+          className={`ml-auto transition-all ${awayWins ? "bg-fenrix-volt" : "bg-zinc-600"}`}
           style={{ width: `${awayPct}%` }}
         />
       </div>

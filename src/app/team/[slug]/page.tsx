@@ -1,10 +1,12 @@
 import { createClient } from "../../../lib/supabase/server";
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import { Award, Users } from "lucide-react";
+import { Award, Users, ClipboardList } from "lucide-react";
 import FollowButton from "../../../components/ui/FollowButton";
+import { CaptainBadge } from "../../../components/ui/CaptainBadge";
 import { computeCareerAverages, type CareerTotals } from "../../../lib/stats/careerAverages";
-import type { Match, Player } from "../../../lib/supabase/types";
+import { positionFamily, type PositionFamily as FootballPositionFamily } from "../../../lib/football/position";
+import type { Match, Player, StaffRole, TeamStaff } from "../../../lib/supabase/types";
 
 interface TeamPageProps {
   params: Promise<{ slug: string }>;
@@ -13,6 +15,14 @@ interface TeamPageProps {
 type CareerStats = CareerTotals & {
   player_id: string;
   sport_slug?: string | null;
+  clean_sheets?: number | null;
+  shots_on_target?: number | null;
+  goals_against?: number | null;
+  yellow_cards?: number | null;
+  red_cards?: number | null;
+  own_goals?: number | null;
+  shots_missed?: number | null;
+  tackles?: number | null;
 };
 
 export default async function TeamProfilePage({ params }: TeamPageProps) {
@@ -29,11 +39,12 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
     notFound();
   }
 
-  const [{ data: players, error: playersError }, { data: matches, error: matchesError }] = await Promise.all([
+  const [{ data: players, error: playersError }, { data: matches, error: matchesError }, { data: staffRows }] = await Promise.all([
     supabase
       .from("players")
       .select("*")
       .eq("team_id", team.id)
+      .eq("is_active", true) // hidden players drop off the public roster (stats stay in the ledger)
       .order("jersey_number", { ascending: true }),
     supabase
       .from("matches")
@@ -44,7 +55,9 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
       `)
       .or(`home_team_id.eq.${team.id},away_team_id.eq.${team.id}`)
       .order("scheduled_at", { ascending: true }),
+    supabase.from("team_staff").select("*").eq("team_id", team.id).eq("is_active", true),
   ]);
+  const staff = (staffRows ?? []) as TeamStaff[];
 
   if (playersError) {
     throw new Error(`Unable to load team roster: ${playersError.message}`);
@@ -75,6 +88,20 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
       gamesByPlayer.set(row.player_id, row.games_played);
     }
   }
+
+  // The team's sport drives which roster columns render — detect it from the
+  // team's league enrolment (reliable even with zero games played), falling
+  // back to the sport tagged on any player's stats row.
+  const { data: sportRows } = await supabase
+    .from("season_teams")
+    .select("season:seasons(sport:sports(slug))")
+    .eq("team_id", team.id);
+  const teamSportSlug: string | null =
+    (sportRows ?? [])
+      .map((r) => (r.season as unknown as { sport?: { slug?: string } } | null)?.sport?.slug)
+      .find(Boolean) ??
+    [...statsByPlayer.values()].map((s) => s.sport_slug).find(Boolean) ??
+    null;
 
   const rosterWithAverages = activeRoster
     .map((player) => {
@@ -131,26 +158,49 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
           <div className="text-center sm:text-left flex-1">
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight">{team.name}</h1>
             <p className="text-white/70 font-semibold mt-1 tabular-nums">
-              Record: <span className="text-vanguard-volt">{wins}W</span> · {draws}D ·{" "}
-              <span className="text-vanguard-crimson">{losses}L</span>
+              Record: <span className="text-fenrix-volt">{wins}W</span> · {draws}D ·{" "}
+              <span className="text-fenrix-crimson">{losses}L</span>
             </p>
-            <FollowButton teamId={team.id} />
+            <FollowButton entityType="team" entityId={team.id} />
           </div>
         </div>
       </div>
 
+      {/* Coaching staff — shown before the roster; staff are not players. */}
+      {staff.length > 0 && <CoachingStaff staff={staff} />}
+
+      {/* Football team totals — never basketball metrics. */}
+      {teamSportSlug === "football" && (
+        <FootballTeamStats
+          rows={activeRoster.map((p) => statsByPlayer.get(p.id)).filter(Boolean) as CareerStats[]}
+        />
+      )}
+
       {/* Scouting Matrix — dense roster table, sorted by per-game impact */}
       <section>
         <div className="flex items-center gap-2 mb-4">
-          <Users className="h-5 w-5 text-vanguard-volt" strokeWidth={2.25} />
+          <Users className="h-5 w-5 text-fenrix-volt" strokeWidth={2.25} />
           <h2 className="text-xl font-black tracking-tight text-white">Roster</h2>
-          <span className="rounded-full bg-vanguard-volt/15 text-vanguard-volt text-xs font-black px-2 py-0.5 tabular-nums">
+          <span className="rounded-full bg-fenrix-volt/15 text-fenrix-volt text-xs font-black px-2 py-0.5 tabular-nums">
             {activeRoster.length}
           </span>
         </div>
 
         {activeRoster.length === 0 ? (
           <p className="text-zinc-500 text-sm">No active players on this team yet.</p>
+        ) : teamSportSlug === "football" ? (
+          <FootballRoster
+            roster={activeRoster}
+            statsByPlayer={statsByPlayer}
+            gamesByPlayer={gamesByPlayer}
+            teamColor={team.primary_color}
+          />
+        ) : teamSportSlug === "basketball" ? (
+          <BasketballRoster
+            rows={rosterWithAverages}
+            statsByPlayer={statsByPlayer}
+            teamColor={team.primary_color}
+          />
         ) : (
           <ScoutingMatrix rows={rosterWithAverages} teamColor={team.primary_color} />
         )}
@@ -166,13 +216,13 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
           ) : (
             <div className="space-y-2">
               {fixtures.map((match) => (
-                <Link key={match.id} href={`/match/${match.id}`} className="px-3 py-2.5 rounded-xl border border-white/5 bg-white/[0.03] flex justify-between items-center gap-4 hover:border-vanguard-volt/40 transition">
+                <Link key={match.id} href={`/match/${match.id}`} className="px-3 py-2.5 rounded-xl border border-white/5 bg-white/[0.03] flex justify-between items-center gap-4 hover:border-fenrix-volt/40 transition">
                   <span className="text-sm font-semibold text-zinc-200 truncate">
                     {match.home_team?.name} vs {match.away_team?.name}
                   </span>
                   <span className="text-right text-xs text-zinc-500 shrink-0 tabular-nums">
                     {new Date(match.scheduled_at).toLocaleDateString()}<br />
-                    <span className="font-bold capitalize text-vanguard-volt">{match.status}</span>
+                    <span className="font-bold capitalize text-fenrix-volt">{match.status}</span>
                   </span>
                 </Link>
               ))}
@@ -189,11 +239,11 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
           ) : (
             <div className="space-y-2">
               {results.map((match) => (
-                <Link key={match.id} href={`/match/${match.id}`} className="px-3 py-2.5 rounded-xl border border-white/5 bg-white/[0.03] flex justify-between items-center gap-4 hover:border-vanguard-volt/40 transition">
+                <Link key={match.id} href={`/match/${match.id}`} className="px-3 py-2.5 rounded-xl border border-white/5 bg-white/[0.03] flex justify-between items-center gap-4 hover:border-fenrix-volt/40 transition">
                   <span className="text-sm text-zinc-300 tabular-nums">
-                    <strong className={match.home_team_id === team.id ? "text-vanguard-volt" : "text-white"}>{match.home_team?.short_name}</strong>
+                    <strong className={match.home_team_id === team.id ? "text-fenrix-volt" : "text-white"}>{match.home_team?.short_name}</strong>
                     {" "}<span className="font-black">{match.home_score} – {match.away_score}</span>{" "}
-                    <strong className={match.away_team_id === team.id ? "text-vanguard-volt" : "text-white"}>{match.away_team?.short_name}</strong>
+                    <strong className={match.away_team_id === team.id ? "text-fenrix-volt" : "text-white"}>{match.away_team?.short_name}</strong>
                   </span>
                   <span className="text-xs text-zinc-500 shrink-0 tabular-nums">{new Date(match.scheduled_at).toLocaleDateString()}</span>
                 </Link>
@@ -207,7 +257,7 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
       {(alumni.length > 0 || retired.length > 0) && (
         <div>
           <div className="flex items-center gap-2.5 mb-5">
-            <Award className="h-6 w-6 text-vanguard-volt" strokeWidth={2} />
+            <Award className="h-6 w-6 text-fenrix-volt" strokeWidth={2} />
             <h2 className="text-xl font-black tracking-tight text-white">Hall of Fame &amp; Archive</h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -259,7 +309,7 @@ function ScoutingMatrix({
             <tr
               key={player.id}
               className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${
-                index === 0 ? "bg-vanguard-volt/[0.05]" : ""
+                index === 0 ? "bg-fenrix-volt/[0.05]" : ""
               }`}
             >
               <td className="pl-4 pr-2 py-2">
@@ -280,8 +330,9 @@ function ScoutingMatrix({
                     </span>
                   )}
                   <div className="min-w-0">
-                    <p className="font-bold text-sm text-white truncate group-hover/pl:text-vanguard-volt transition-colors">
+                    <p className="font-bold text-sm text-white truncate group-hover/pl:text-fenrix-volt transition-colors">
                       {player.name}
+                      <CaptainBadge role={player.squad_role} />
                     </p>
                     {player.position && (
                       <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500">
@@ -301,10 +352,409 @@ function ScoutingMatrix({
                   <td
                     key={label}
                     className={`px-2 py-2 text-center tabular-nums font-black ${
-                      index === 0 ? "text-vanguard-volt" : "text-zinc-200"
+                      index === 0 ? "text-fenrix-volt" : "text-zinc-200"
                     }`}
                   >
                     {value ?? "—"}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ── Coaching staff ───────────────────────────────────────────────────────────
+
+const STAFF_LABELS: Record<StaffRole, string> = {
+  head_coach: "Head Coach",
+  assistant_coach: "Assistant Coach",
+  manager: "Manager",
+  physio: "Physio",
+};
+const STAFF_ORDER: StaffRole[] = ["head_coach", "assistant_coach", "manager", "physio"];
+
+function CoachingStaff({ staff }: { staff: TeamStaff[] }) {
+  const ordered = [...staff].sort(
+    (a, b) => STAFF_ORDER.indexOf(a.role) - STAFF_ORDER.indexOf(b.role)
+  );
+  return (
+    <section>
+      <div className="flex items-center gap-2 mb-3">
+        <ClipboardList className="h-5 w-5 text-fenrix-volt" strokeWidth={2.25} />
+        <h2 className="text-xl font-black tracking-tight text-white">Coaching Staff</h2>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        {ordered.map((s) => (
+          <div key={s.id} className="rounded-xl border border-white/10 bg-zinc-900/70 p-3">
+            <p className="text-[10px] font-black uppercase tracking-wider text-fenrix-volt">
+              {STAFF_LABELS[s.role]}
+            </p>
+            <p className="mt-0.5 text-sm font-bold text-white truncate">{s.name}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ── Football team statistics ─────────────────────────────────────────────────
+
+/**
+ * Team-level football totals, summed from the squad's recorded stats.
+ *
+ * Extensible by design: adding a future metric (tackles, interceptions,
+ * possession won…) is one entry here plus the matching column on the
+ * `player_stats` view — no layout work. `core` metrics always render so an
+ * empty season still reads as 0 rather than hiding; the rest appear only once
+ * real data exists, so the card never shows metrics Fenrix isn't recording.
+ */
+type TeamStatDef = {
+  key: keyof CareerStats;
+  label: string;
+  core?: boolean;
+  tone?: "neutral" | "warn" | "danger";
+};
+
+const FOOTBALL_TEAM_STATS: TeamStatDef[] = [
+  { key: "goals", label: "Goals", core: true },
+  { key: "assists", label: "Assists", core: true },
+  { key: "yellow_cards", label: "Yellow Cards", core: true, tone: "warn" },
+  { key: "red_cards", label: "Red Cards", core: true, tone: "danger" },
+  { key: "shots_on_target", label: "Shots on Target" },
+  { key: "shots_missed", label: "Shots Off Target" },
+  { key: "tackles", label: "Tackles" },
+  { key: "saves", label: "Saves" },
+  { key: "clean_sheets", label: "Clean Sheets" },
+  { key: "own_goals", label: "Own Goals", tone: "warn" },
+];
+
+function FootballTeamStats({ rows }: { rows: CareerStats[] }) {
+  const total = (key: keyof CareerStats) =>
+    rows.reduce((sum, r) => sum + (Number(r[key]) || 0), 0);
+
+  const shown = FOOTBALL_TEAM_STATS.map((d) => ({ ...d, value: total(d.key) })).filter(
+    (d) => d.core || d.value > 0
+  );
+
+  return (
+    <section>
+      <div className="flex items-center gap-2 mb-3">
+        <Award className="h-5 w-5 text-fenrix-volt" strokeWidth={2.25} />
+        <h2 className="text-xl font-black tracking-tight text-white">Team Stats</h2>
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {shown.map((d) => (
+          <div key={String(d.key)} className="rounded-xl border border-white/10 bg-zinc-900/70 p-3 text-center">
+            <div
+              className={`text-2xl font-black tabular-nums ${
+                d.value === 0
+                  ? "text-zinc-600"
+                  : d.tone === "danger"
+                    ? "text-fenrix-crimson"
+                    : d.tone === "warn"
+                      ? "text-yellow-400"
+                      : "text-fenrix-volt"
+              }`}
+            >
+              {d.value}
+            </div>
+            <div className="text-[10px] font-black uppercase tracking-wider text-zinc-500 mt-0.5">
+              {d.label}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ── Basketball roster ────────────────────────────────────────────────────────
+
+type BballGroup = "G" | "F" | "C";
+type MatrixRow = { player: Player; averages: ReturnType<typeof computeCareerAverages> };
+
+/** Basketball position → group. Covers shorthand (PG/SG/SF/PF) and long forms. */
+const BBALL_GROUP: Record<string, BballGroup> = {
+  G: "G", PG: "G", SG: "G", GUARD: "G", "POINT GUARD": "G", "SHOOTING GUARD": "G", CG: "G",
+  F: "F", SF: "F", PF: "F", FORWARD: "F", "SMALL FORWARD": "F", "POWER FORWARD": "F", GF: "F", FC: "F",
+  C: "C", CENTER: "C", CENTRE: "C",
+};
+
+function bballGroup(pos?: string | null): BballGroup | null {
+  if (!pos) return null;
+  return BBALL_GROUP[pos.trim().toUpperCase()] ?? null;
+}
+
+/** Basketball squad: leaders computed from recorded stats, then Guards /
+ *  Forwards / Centers tables. Never hardcodes a leader. */
+function BasketballRoster({
+  rows,
+  statsByPlayer,
+  teamColor,
+}: {
+  rows: MatrixRow[];
+  statsByPlayer: Map<string, CareerStats>;
+  teamColor?: string | null;
+}) {
+  // Leaders use season totals so a single big game can't distort the board.
+  const leaderBy = (pick: (s: CareerStats) => number) => {
+    let best: { name: string; value: number } | null = null;
+    for (const { player } of rows) {
+      const s = statsByPlayer.get(player.id);
+      if (!s) continue;
+      const value = pick(s);
+      if (value > 0 && (!best || value > best.value)) best = { name: player.name, value };
+    }
+    return best;
+  };
+
+  const topScorer = leaderBy(
+    (s) => (s.two_pointers_made ?? 0) * 2 + (s.three_pointers_made ?? 0) * 3 + (s.free_throws_made ?? 0)
+  );
+  const topAssister = leaderBy((s) => s.assists ?? 0);
+  const topSteals = leaderBy((s) => s.steals ?? 0);
+  const topBlocks = leaderBy((s) => s.blocks ?? 0);
+
+  const guards = rows.filter((r) => bballGroup(r.player.position) === "G");
+  const forwards = rows.filter((r) => bballGroup(r.player.position) === "F");
+  const centers = rows.filter((r) => bballGroup(r.player.position) === "C");
+  const unassigned = rows.filter((r) => bballGroup(r.player.position) === null);
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <LeaderTile label="Top Scorer" name={topScorer?.name ?? null} value={topScorer ? `${topScorer.value} PTS` : null} />
+        <LeaderTile label="Top Assists" name={topAssister?.name ?? null} value={topAssister ? `${topAssister.value} AST` : null} />
+        <LeaderTile label="Top Steals" name={topSteals?.name ?? null} value={topSteals ? `${topSteals.value} STL` : null} />
+        <LeaderTile label="Top Blocks" name={topBlocks?.name ?? null} value={topBlocks ? `${topBlocks.value} BLK` : null} />
+      </div>
+
+      {guards.length > 0 && <GroupedMatrix title="Guards" rows={guards} teamColor={teamColor} />}
+      {forwards.length > 0 && <GroupedMatrix title="Forwards" rows={forwards} teamColor={teamColor} />}
+      {centers.length > 0 && <GroupedMatrix title="Centers" rows={centers} teamColor={teamColor} />}
+      {unassigned.length > 0 && <GroupedMatrix title="Squad" rows={unassigned} teamColor={teamColor} />}
+    </div>
+  );
+}
+
+function GroupedMatrix({ title, rows, teamColor }: { title: string; rows: MatrixRow[]; teamColor?: string | null }) {
+  return (
+    <div>
+      <p className="px-1 pb-1.5 text-[10px] font-black uppercase tracking-widest text-zinc-500">{title}</p>
+      <ScoutingMatrix rows={rows} teamColor={teamColor} />
+    </div>
+  );
+}
+
+// ── Football roster ──────────────────────────────────────────────────────────
+
+type PositionFamily = FootballPositionFamily;
+
+const FAMILY_BADGE: Record<PositionFamily, string> = {
+  FW: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  MF: "bg-blue-500/15 text-blue-400 border-blue-500/30",
+  DF: "bg-green-500/15 text-green-400 border-green-500/30",
+  GK: "bg-zinc-500/15 text-zinc-300 border-zinc-500/30",
+};
+
+type RosterColumn = { key: string; label: string };
+
+/** Conditional roster columns per sport (and, for football, per position).
+ *  Detects the sport before rendering so basketball fields never leak in. */
+function getRosterColumns(sportSlug: string, isGoalkeeper: boolean): RosterColumn[] {
+  if (sportSlug === "football") {
+    return isGoalkeeper
+      ? [
+          { key: "clean_sheets", label: "CS" },
+          { key: "saves", label: "Saves" },
+          { key: "goals_against", label: "GA" },
+          { key: "apps", label: "Apps" },
+        ]
+      : [
+          { key: "goals", label: "Goals" },
+          { key: "assists", label: "Assists" },
+          { key: "shots_on_target", label: "SOT" },
+          { key: "apps", label: "Apps" },
+        ];
+  }
+  return [];
+}
+
+type FootballRow = {
+  player: Player;
+  family: PositionFamily | null;
+  values: Record<string, number>;
+};
+
+function FootballRoster({
+  roster,
+  statsByPlayer,
+  gamesByPlayer,
+  teamColor,
+}: {
+  roster: Player[];
+  statsByPlayer: Map<string, CareerStats>;
+  gamesByPlayer: Map<string, number>;
+  teamColor?: string | null;
+}) {
+  const rows: FootballRow[] = roster.map((player) => {
+    const s = statsByPlayer.get(player.id);
+    return {
+      player,
+      family: positionFamily(player.position),
+      values: {
+        goals: s?.goals ?? 0,
+        assists: s?.assists ?? 0,
+        shots_on_target: s?.shots_on_target ?? 0,
+        saves: s?.saves ?? 0,
+        clean_sheets: s?.clean_sheets ?? 0,
+        goals_against: s?.goals_against ?? 0,
+        apps: gamesByPlayer.get(player.id) ?? 0,
+      },
+    };
+  });
+
+  // Football squads read by position group, the way a team sheet is written.
+  // Players with an unrecognised/blank position fall into "Squad" so nobody
+  // silently disappears from the roster.
+  const byGoals = (a: FootballRow, b: FootballRow) => b.values.goals - a.values.goals;
+  const goalkeepers = rows
+    .filter((r) => r.family === "GK")
+    .sort((a, b) => b.values.clean_sheets - a.values.clean_sheets);
+  const defenders = rows.filter((r) => r.family === "DF").sort(byGoals);
+  const midfielders = rows.filter((r) => r.family === "MF").sort(byGoals);
+  const attackers = rows.filter((r) => r.family === "FW").sort(byGoals);
+  const unassigned = rows.filter((r) => r.family === null).sort(byGoals);
+
+  const topScorer = [...rows].sort(byGoals)[0];
+  const topAssister = [...rows].sort((a, b) => b.values.assists - a.values.assists)[0];
+  const teamCleanSheets = rows.reduce((sum, r) => sum + r.values.clean_sheets, 0);
+
+  return (
+    <div className="space-y-4">
+      {/* Squad summary — leaders come from recorded events, never hardcoded. */}
+      <div className="grid grid-cols-3 gap-3">
+        <LeaderTile
+          label="Top Scorer"
+          name={topScorer && topScorer.values.goals > 0 ? topScorer.player.name : null}
+          value={topScorer && topScorer.values.goals > 0 ? `${topScorer.values.goals} Goal${topScorer.values.goals === 1 ? "" : "s"}` : null}
+        />
+        <LeaderTile
+          label="Top Assists"
+          name={topAssister && topAssister.values.assists > 0 ? topAssister.player.name : null}
+          value={topAssister && topAssister.values.assists > 0 ? `${topAssister.values.assists} Assist${topAssister.values.assists === 1 ? "" : "s"}` : null}
+        />
+        <div className="rounded-xl border border-white/10 bg-zinc-900/70 p-3">
+          <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500">Clean Sheets</p>
+          <p className={`mt-0.5 text-xl font-black tabular-nums ${teamCleanSheets > 0 ? "text-fenrix-volt" : "text-zinc-600"}`}>
+            {teamCleanSheets}
+          </p>
+          <p className="text-[10px] text-zinc-500">Team total</p>
+        </div>
+      </div>
+
+      {goalkeepers.length > 0 && (
+        <FootballStatTable title="Goalkeepers" rows={goalkeepers} isGoalkeeper teamColor={teamColor} />
+      )}
+      {defenders.length > 0 && (
+        <FootballStatTable title="Defenders" rows={defenders} isGoalkeeper={false} teamColor={teamColor} />
+      )}
+      {midfielders.length > 0 && (
+        <FootballStatTable title="Midfielders" rows={midfielders} isGoalkeeper={false} teamColor={teamColor} />
+      )}
+      {attackers.length > 0 && (
+        <FootballStatTable title="Attackers" rows={attackers} isGoalkeeper={false} teamColor={teamColor} />
+      )}
+      {unassigned.length > 0 && (
+        <FootballStatTable title="Squad" rows={unassigned} isGoalkeeper={false} teamColor={teamColor} />
+      )}
+    </div>
+  );
+}
+
+/** Squad leader tile — shows an em dash until real data exists. */
+function LeaderTile({ label, name, value }: { label: string; name: string | null; value: string | null }) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-zinc-900/70 p-3">
+      <p className="text-[10px] font-black uppercase tracking-wider text-zinc-500">{label}</p>
+      {name && value ? (
+        <>
+          <p className="mt-0.5 text-sm font-black text-white truncate">{name}</p>
+          <p className="text-xs font-bold text-fenrix-volt tabular-nums">{value}</p>
+        </>
+      ) : (
+        <p className="mt-0.5 text-sm font-semibold text-zinc-600">—</p>
+      )}
+    </div>
+  );
+}
+
+/** Compact, mobile-first stat table — no horizontal overflow, name is the
+ *  strongest text, non-zero values highlighted in Fenrix Lime. */
+function FootballStatTable({
+  title,
+  rows,
+  isGoalkeeper,
+  teamColor,
+}: {
+  title: string;
+  rows: FootballRow[];
+  isGoalkeeper: boolean;
+  teamColor?: string | null;
+}) {
+  const columns = getRosterColumns("football", isGoalkeeper);
+
+  return (
+    <div className="rounded-2xl border border-white/10 bg-zinc-900/70 overflow-hidden">
+      <p className="px-3 pt-2.5 pb-1 text-[10px] font-black uppercase tracking-widest text-zinc-500">{title}</p>
+      <table className="w-full table-fixed text-sm">
+        <thead className="border-b border-white/10 text-[9px] uppercase tracking-wider text-zinc-500">
+          <tr>
+            <th className="pl-3 pr-1 py-2 text-left font-black">Player</th>
+            <th className="px-1 py-2 text-center font-black w-9">Pos</th>
+            {columns.map((c) => (
+              <th key={c.key} className="px-1 py-2 text-center font-black w-11">{c.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ player, family, values }) => (
+            <tr key={player.id} className="border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors">
+              <td className="pl-3 pr-1 py-2">
+                <Link href={`/player/${player.id}`} className="group/pl flex items-center gap-2 min-w-0">
+                  <span
+                    className="grid place-items-center h-6 w-6 shrink-0 rounded-md text-[10px] font-black tabular-nums text-white"
+                    style={{ background: teamColor ?? "#27272a" }}
+                  >
+                    {player.jersey_number}
+                  </span>
+                  <span className="truncate text-[13px] font-bold text-white group-hover/pl:text-fenrix-volt transition-colors">
+                    {player.name}
+                    <CaptainBadge role={player.squad_role} />
+                  </span>
+                </Link>
+              </td>
+              <td className="px-1 py-2 text-center">
+                {family ? (
+                  <span className={`inline-block rounded border px-1 py-0.5 text-[9px] font-black ${FAMILY_BADGE[family]}`}>
+                    {family}
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-zinc-600">—</span>
+                )}
+              </td>
+              {columns.map((c) => {
+                const v = values[c.key] ?? 0;
+                return (
+                  <td
+                    key={c.key}
+                    className={`px-1 py-2 text-center text-xs tabular-nums font-black ${v > 0 ? "text-fenrix-volt" : "text-zinc-600"}`}
+                  >
+                    {v}
                   </td>
                 );
               })}
