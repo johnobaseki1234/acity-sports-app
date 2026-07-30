@@ -11,6 +11,8 @@ import { EventIcon } from "@/components/ui/EventIcon";
 import { PlayerDrawer } from "@/components/matches/PlayerDrawer";
 import { BoxScore } from "@/components/matches/BoxScore";
 import { MatchCenter } from "@/components/matches/MatchCenter";
+import { BasketballMatchSummary } from "@/components/matches/BasketballMatchSummary";
+import { FootballMatchSummary } from "@/components/matches/FootballMatchSummary";
 import { MatchHeader } from "@/components/matches/MatchHeader";
 import type { MatchTab, TeamRecord } from "@/components/matches/MatchHeader";
 import { MatchLineups } from "@/components/matches/MatchLineups";
@@ -202,14 +204,46 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
       />
 
       {tab === "center" && (
-        <MatchCenter
-          homeTeam={match.home_team}
-          awayTeam={match.away_team}
-          homeRoster={homeRoster}
-          awayRoster={awayRoster}
-          events={events}
-          sport={sport}
-        />
+        <>
+          <MatchCenter
+            homeTeam={match.home_team}
+            awayTeam={match.away_team}
+            homeRoster={homeRoster}
+            awayRoster={awayRoster}
+            events={events}
+            sport={sport}
+            match={match}
+            lineups={lineups}
+          />
+
+          {/* Full match report, below the comparison. Presentation only — every
+              figure is derived from the same ledger the box score reads. */}
+          {sport.slug === "basketball" && (
+            <BasketballMatchSummary
+              match={match}
+              sport={sport}
+              homeTeam={match.home_team}
+              awayTeam={match.away_team}
+              homeRoster={homeRoster}
+              awayRoster={awayRoster}
+              events={events}
+              lineups={lineups}
+            />
+          )}
+          {sport.slug === "football" && (
+            <FootballMatchSummary
+              match={match}
+              sport={sport}
+              homeTeam={match.home_team}
+              awayTeam={match.away_team}
+              homeRoster={homeRoster}
+              awayRoster={awayRoster}
+              events={events}
+              lineups={lineups}
+              onSelectPlayer={setSelectedPlayer}
+            />
+          )}
+        </>
       )}
 
       {tab === "lineups" && (
