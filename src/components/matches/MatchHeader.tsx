@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Radio } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/match";
-import type { Match, Sport, Team } from "@/lib/supabase/types";
+import { FootballMatchHero } from "./FootballMatchHero";
+import type { Match, MatchEvent, Player, Sport, Team } from "@/lib/supabase/types";
 
 /**
  * MATCH HEADER — the sticky score strip and segmented tab rail.
@@ -42,6 +43,11 @@ type Props = {
   knockoutRound?: string | null;
   tab: MatchTab;
   onTabChange: (next: MatchTab) => void;
+  /** Football only — drives the key-incident ticker in the broadcast hero. */
+  events?: MatchEvent[];
+  /** Both squads, used to resolve assist names (match_events joins only the
+   *  primary player, never the assist provider). */
+  roster?: Player[];
 };
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -109,6 +115,8 @@ export function MatchHeader({
   knockoutRound = null,
   tab,
   onTabChange,
+  events = [],
+  roster = [],
 }: Props) {
   const isFootball = sport?.slug === "football";
   const isBasketball = sport?.slug === "basketball";
@@ -123,6 +131,20 @@ export function MatchHeader({
           <div className="absolute -bottom-24 -right-16 h-56 w-56 rounded-full bg-fenrix-crimson/[0.08] blur-3xl" />
         </div>
 
+        {/* Football gets the dedicated broadcast hero: crest-led scoreline,
+            compact state badge and a key-incident ticker driven by the event
+            ledger. Basketball and volleyball keep the shared strip below —
+            their headers are deliberately out of scope for that redesign. */}
+        {isFootball ? (
+          <FootballMatchHero
+            match={match}
+            events={events}
+            roster={roster}
+            isLive={isLive}
+            periodLabel={periodLabel}
+            knockoutRound={knockoutRound}
+          />
+        ) : (
         <div className="relative px-3 pt-2.5 sm:px-5 sm:pt-4">
           {/* Competition context — knockout ties show their round instead of a
               matchday, which is meaningless in a cup. All values are dynamic.
@@ -149,9 +171,7 @@ export function MatchHeader({
 
           {/* Status + clock */}
           <div className="mb-1.5 flex items-center justify-center gap-3 sm:mb-2">
-            {isFootball ? (
-              <FootballStatusLine match={match} periodLabel={periodLabel} />
-            ) : isLive ? (
+            {isLive ? (
               // No running match clock — a wall-time counter drifts from real
               // game time and misleads. Show LIVE + the period only.
               <LiveStatus periodLabel={match.current_period > 0 ? periodLabel : null} />
@@ -163,13 +183,6 @@ export function MatchHeader({
           {/* Teams & score */}
           {isBasketball ? (
             <ScoreHero match={match} standings={standings} isLive={isLive} variant="basketball" />
-          ) : isFootball ? (
-            <ScoreHero
-              match={match}
-              standings={knockoutRound ? null : standings}
-              isLive={isLive}
-              variant="football"
-            />
           ) : (
             <ScoreHero
               match={match}
@@ -186,6 +199,7 @@ export function MatchHeader({
             />
           )}
         </div>
+        )}
 
         {/* Segmented control — hairline rule above, not a heavier border. */}
         <div aria-hidden className="fx-rule-x relative" />
@@ -254,27 +268,9 @@ function LiveStatus({ periodLabel }: { periodLabel: string | null }) {
   );
 }
 
-/**
- * Football match status. Football states are halves, not quarters — halftime
- * and full-time are named events in their own right, and extra time is called
- * out explicitly rather than being folded into "2nd Half".
- */
-function FootballStatusLine({ match, periodLabel }: { match: Match; periodLabel: string }) {
-  if (match.status === "halftime") return <StatusChip tone="amber">Half-time</StatusChip>;
-  if (match.status === "live") return <LiveStatus periodLabel={match.current_period > 0 ? periodLabel : null} />;
-  if (match.status === "finished") return <StatusChip tone="neutral">Full-time</StatusChip>;
-  if (match.status === "scheduled") {
-    return (
-      <span className="inline-flex items-center gap-2">
-        <StatusChip tone="neutral">Kick-off</StatusChip>
-        <span className="text-sm font-bold tabular-nums text-zinc-200">
-          {formatMatchTime(match.scheduled_at)}
-        </span>
-      </span>
-    );
-  }
-  return <StatusChip tone="neutral">{getStatusLabel(match.status)}</StatusChip>;
-}
+/* Football's status line now lives in FootballMatchHero's StatusBadge, which
+   owns the whole football header. Keeping a second copy here would let the two
+   drift apart on wording (half-time vs Half Time) the moment either changed. */
 
 /* ─────────────────────────────────────────────────────────────────────────
    Score hero

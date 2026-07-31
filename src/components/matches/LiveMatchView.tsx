@@ -201,6 +201,8 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         knockoutRound={knockoutRound}
         tab={tab}
         onTabChange={setTab}
+        events={events}
+        roster={roster}
       />
 
       {tab === "center" && (
