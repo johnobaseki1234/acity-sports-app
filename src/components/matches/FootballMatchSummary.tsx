@@ -1,10 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
-import Link from "next/link";
 import { Trophy } from "lucide-react";
 import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
-import { sumRosterStats, countTeamEvents } from "@/lib/match/teamStats";
 import { buildFootballPlayerLine } from "@/lib/football/matchRating";
 import { ratingTone } from "@/lib/ratings/football";
 import {
@@ -12,17 +10,21 @@ import {
   goalsByPeriod,
   hasExtraTime,
   footballPeriodLabel,
-  FOOTBALL_REGULATION_PERIODS,
   type ShootoutKick,
 } from "@/lib/football/matchPhases";
-import { ReportHeader, Block, ReportRow, UntrackedReportRow } from "./BasketballMatchSummary";
+import { ComparisonShell, Block, ReportRow } from "./StatComparison";
 
 /**
- * Fenrix football match report — the summary that sits below Team Comparison.
+ * Fenrix football match report — the summary below the Team Comparison.
  *
- * Extra time and the shootout render ONLY when the ledger actually holds those
- * phases (see lib/football/matchPhases for the period convention and the note
- * that the console cannot produce them yet). No placeholder shootout is drawn.
+ * Scope is deliberately narrow: the full statistical line (shots, tackles,
+ * cards, set pieces) lives ONCE, in the comparison above. This panel carries
+ * only what a head-to-head bar cannot express — how the goals were spread
+ * across the match, the shootout if there was one, and the rating engine's
+ * verdict on who played well.
+ *
+ * Extra time and the shootout render only when the ledger actually holds those
+ * periods (see lib/football/matchPhases). No placeholder shootout is drawn.
  */
 
 type Props = {
@@ -35,6 +37,14 @@ type Props = {
   events: MatchEvent[];
   lineups?: MatchLineup[];
   onSelectPlayer?: (player: Player) => void;
+};
+
+type PerformerRow = {
+  player: Player;
+  teamShort?: string;
+  side: "home" | "away";
+  rating: { rating: number | null; contributions: { label: string; delta: number }[] };
+  involvement: { minutesPlayed: number };
 };
 
 export function FootballMatchSummary({
@@ -50,9 +60,6 @@ export function FootballMatchSummary({
 }: Props) {
   const live = useMemo(() => events.filter((e) => !e.voided_at), [events]);
 
-  const h = useMemo(() => sumRosterStats(homeRoster, events, sport), [homeRoster, events, sport]);
-  const a = useMemo(() => sumRosterStats(awayRoster, events, sport), [awayRoster, events, sport]);
-
   const halves = useMemo(
     () => goalsByPeriod(events, match.home_team_id, match.away_team_id, sport.scoring_rules),
     [events, match.home_team_id, match.away_team_id, sport.scoring_rules]
@@ -63,39 +70,36 @@ export function FootballMatchSummary({
     [events, match.home_team_id, match.away_team_id]
   );
 
-  // Ratings come straight from the existing engine — no algorithm change, this
+  // Ratings come straight from the existing engine — no algorithm change; this
   // only surfaces what the box score already computes for every player.
-  const performers = useMemo(() => {
+  const performers = useMemo<PerformerRow[]>(() => {
     const rows = [...homeRoster, ...awayRoster]
-      .map((player) => ({
-        player,
-        teamShort:
-          player.team_id === match.home_team_id ? homeTeam?.short_name : awayTeam?.short_name,
-        ...buildFootballPlayerLine({ player, events, lineups, sport, match }),
-      }))
+      .map((player) => {
+        const isHome = player.team_id === match.home_team_id;
+        return {
+          player,
+          side: (isHome ? "home" : "away") as "home" | "away",
+          teamShort: isHome ? homeTeam?.short_name : awayTeam?.short_name,
+          ...buildFootballPlayerLine({ player, events, lineups, sport, match }),
+        };
+      })
       .filter((r) => r.involvement.isAppearance && r.rating.rating !== null);
     rows.sort((x, y) => (y.rating.rating ?? 0) - (x.rating.rating ?? 0));
     return rows;
   }, [homeRoster, awayRoster, events, lineups, sport, match, homeTeam, awayTeam]);
 
-  const teamCount = (teamId: string | undefined, types: string[]) =>
-    countTeamEvents(live, teamId, types);
-
   if (live.length === 0) return null;
 
   return (
-    <section className="rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl overflow-hidden">
-      <ReportHeader
-        homeShort={homeTeam?.short_name}
-        awayShort={awayTeam?.short_name}
-        homeScore={match.home_score ?? 0}
-        awayScore={match.away_score ?? 0}
-      />
-
-      <div className="p-5 space-y-7">
+    <ComparisonShell
+      homeShort={homeTeam?.short_name}
+      awayShort={awayTeam?.short_name}
+      title="Match Report"
+    >
+      <div className="flex w-full flex-col gap-y-6 md:gap-y-8">
         {/* ── Goals by half ────────────────────────────────────────── */}
         <Block title="Goals by Half">
-          <div className="space-y-0.5">
+          <div className="flex w-full flex-col">
             {halves.map((p) => (
               <ReportRow
                 key={p.period}
@@ -106,7 +110,7 @@ export function FootballMatchSummary({
             ))}
           </div>
           {extraTime && (
-            <p className="mt-2 text-[10px] font-bold uppercase tracking-widest text-fenrix-volt">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-fenrix-volt">
               After Extra Time
             </p>
           )}
@@ -115,15 +119,17 @@ export function FootballMatchSummary({
         {/* ── Penalty shootout ─────────────────────────────────────── */}
         {shootout && (
           <Block title="Penalty Shootout">
-            <div className="rounded-xl border border-fenrix-volt/25 bg-fenrix-volt/[0.04] p-4 space-y-3">
+            <div className="flex w-full flex-col gap-y-3 rounded-xl border border-[color:var(--fenrix-line)] bg-white/[0.03] p-4">
               <ShootoutLine
                 name={homeTeam?.short_name ?? "Home"}
+                side="home"
                 kicks={shootout.home}
                 score={shootout.homeScore}
                 won={shootout.homeScore > shootout.awayScore}
               />
               <ShootoutLine
                 name={awayTeam?.short_name ?? "Away"}
+                side="away"
                 kicks={shootout.away}
                 score={shootout.awayScore}
                 won={shootout.awayScore > shootout.homeScore}
@@ -132,101 +138,28 @@ export function FootballMatchSummary({
           </Block>
         )}
 
-        {/* ── Match statistics ─────────────────────────────────────── */}
-        <Block title="Match Statistics">
-          <div className="space-y-0.5">
-            <ReportRow label="Shots" home={h.shots} away={a.shots} />
-            <ReportRow label="Shots on Target" home={h.shotsOnTarget} away={a.shotsOnTarget} />
-            <ReportRow label="Shots Off Target" home={h.shotsOffTarget} away={a.shotsOffTarget} />
-            <ReportRow label="Blocked Shots" home={h.shotsBlocked} away={a.shotsBlocked} />
-            <ReportRow label="Assists" home={h.assists} away={a.assists} />
-            <ReportRow label="Saves" home={h.saves} away={a.saves} />
-            <ReportRow label="Tackles" home={h.tackles} away={a.tackles} />
-            <ReportRow label="Interceptions" home={h.interceptions} away={a.interceptions} />
-            <ReportRow label="Clearances" home={h.clearances} away={a.clearances} />
-            <ReportRow
-              label="Corners"
-              home={teamCount(homeTeam?.id, ["corner"])}
-              away={teamCount(awayTeam?.id, ["corner"])}
-            />
-            <ReportRow
-              label="Free Kicks"
-              home={teamCount(homeTeam?.id, ["free_kick"])}
-              away={teamCount(awayTeam?.id, ["free_kick"])}
-            />
-            <ReportRow
-              label="Offsides"
-              home={teamCount(homeTeam?.id, ["offside"])}
-              away={teamCount(awayTeam?.id, ["offside"])}
-              lowerIsBetter
-            />
-            <ReportRow label="Yellow Cards" home={h.yellowCards} away={a.yellowCards} lowerIsBetter />
-            <ReportRow label="Red Cards" home={h.redCards} away={a.redCards} lowerIsBetter />
-            <UntrackedReportRow
-              label="Possession"
-              note="Requires continuous possession timing the ledger does not capture."
-            />
-          </div>
-        </Block>
-
         {/* ── Ratings ──────────────────────────────────────────────── */}
         {performers.length > 0 && (
-          <>
-            <Block title="Player of the Match">
-              <PlayerOfTheMatch row={performers[0]} onSelect={onSelectPlayer} />
-            </Block>
+          <Block title="Player of the Match">
+            <PlayerOfTheMatch row={performers[0]} onSelect={onSelectPlayer} />
+          </Block>
+        )}
 
-            {performers.length > 1 && (
-              <Block title="Top Performers">
-                <div className="space-y-1.5">
-                  {performers.slice(0, 3).map((r, i) => (
-                    <PerformerRow key={r.player.id} rank={i + 1} row={r} onSelect={onSelectPlayer} />
-                  ))}
-                </div>
-              </Block>
-            )}
-
-            {performers.length >= 11 && (
-              <Block title="Highest Rated XI">
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {performers.slice(0, 11).map((r) => (
-                    <button
-                      key={r.player.id}
-                      onClick={onSelectPlayer ? () => onSelectPlayer(r.player) : undefined}
-                      className={`rounded-xl border border-white/10 bg-white/[0.03] px-2.5 py-2 text-left transition ${
-                        onSelectPlayer ? "hover:bg-white/[0.07]" : "cursor-default"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-black tabular-nums text-zinc-500">
-                          #{r.player.jersey_number ?? "?"}
-                        </span>
-                        <RatingPill rating={r.rating.rating!} />
-                      </div>
-                      <div className="mt-0.5 truncate text-xs font-bold text-zinc-100">
-                        {r.player.name}
-                      </div>
-                      <div className="truncate text-[9px] font-bold uppercase tracking-wider text-zinc-600">
-                        {r.teamShort}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </Block>
-            )}
-          </>
+        {/* The rated XI doubles as the leaderboard — a separate "Top
+            Performers" list repeated its first three rows verbatim. */}
+        {performers.length > 1 && (
+          <Block title="Highest Rated XI">
+            <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-3">
+              {performers.slice(0, 11).map((r, i) => (
+                <PlayerTile key={r.player.id} row={r} rank={i + 1} onSelect={onSelectPlayer} />
+              ))}
+            </div>
+          </Block>
         )}
       </div>
-    </section>
+    </ComparisonShell>
   );
 }
-
-type PerformerRowData = {
-  player: Player;
-  teamShort?: string;
-  rating: { rating: number | null; contributions: { label: string; delta: number }[] };
-  involvement: { minutesPlayed: number };
-};
 
 function RatingPill({ rating }: { rating: number }) {
   const tone = ratingTone(rating);
@@ -234,13 +167,29 @@ function RatingPill({ rating }: { rating: number }) {
     tone === "elite"
       ? "bg-fenrix-volt/15 text-fenrix-volt border-fenrix-volt/30"
       : tone === "good"
-        ? "bg-emerald-500/10 text-emerald-300 border-emerald-500/30"
+        ? "bg-fenrix-volt/[0.08] text-fenrix-volt/90 border-fenrix-volt/20"
         : tone === "average"
-          ? "bg-white/[0.06] text-zinc-300 border-white/10"
+          ? "bg-white/[0.06] text-zinc-300 border-[color:var(--fenrix-line)]"
           : "bg-fenrix-crimson/10 text-fenrix-crimson border-fenrix-crimson/30";
   return (
-    <span className={`inline-flex items-center rounded-lg border px-1.5 py-0.5 text-[11px] font-black tabular-nums ${skin}`}>
+    <span
+      className={`inline-flex shrink-0 items-center rounded-lg border px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${skin}`}
+    >
       {rating.toFixed(1)}
+    </span>
+  );
+}
+
+/** Metadata run using the token dot element — never a "·" text glyph. */
+function MetaRun({ parts, accent }: { parts: (string | number)[]; accent: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-x-1.5 text-[10px] font-bold uppercase tracking-wider">
+      {parts.map((part, i) => (
+        <span key={i} className="flex min-w-0 items-center gap-x-1.5">
+          {i > 0 && <span aria-hidden className="fx-dot" />}
+          <span className={`truncate ${i === 1 ? accent : "text-zinc-600"}`}>{part}</span>
+        </span>
+      ))}
     </span>
   );
 }
@@ -249,40 +198,43 @@ function PlayerOfTheMatch({
   row,
   onSelect,
 }: {
-  row: PerformerRowData;
+  row: PerformerRow;
   onSelect?: (p: Player) => void;
 }) {
-  // The two biggest positive contributions, so the award is self-explaining.
+  // The strongest positive contributions, so the award is self-explaining.
   const highlights = row.rating.contributions
     .filter((c) => c.delta > 0)
     .sort((x, y) => y.delta - x.delta)
     .slice(0, 3);
 
+  const accent = row.side === "home" ? "text-fenrix-volt" : "text-[color:var(--fenrix-cyan)]";
+
   return (
     <button
+      type="button"
       onClick={onSelect ? () => onSelect(row.player) : undefined}
-      className={`w-full rounded-xl border border-fenrix-volt/25 bg-fenrix-volt/[0.04] p-4 text-left transition ${
-        onSelect ? "hover:bg-fenrix-volt/[0.08]" : "cursor-default"
-      }`}
+      disabled={!onSelect}
+      className="fx-tap flex w-full flex-col gap-y-3 rounded-2xl border border-fenrix-volt/25 bg-fenrix-volt/[0.05] p-4 text-left hover:brightness-110 disabled:cursor-default disabled:opacity-100"
     >
-      <div className="flex items-center gap-3">
+      <div className="flex w-full items-center gap-x-3">
         <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-fenrix-volt/15 text-fenrix-volt">
           <Trophy className="h-5 w-5" />
         </span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-base font-black text-white">{row.player.name}</div>
-          <div className="truncate text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-            #{row.player.jersey_number ?? "?"} · {row.teamShort} · {row.involvement.minutesPlayed}&apos;
-          </div>
+        <div className="flex min-w-0 flex-1 flex-col gap-y-0.5">
+          <span className="truncate text-base font-bold text-white">{row.player.name}</span>
+          <MetaRun
+            parts={[`#${row.player.jersey_number ?? "?"}`, row.teamShort ?? "", `${row.involvement.minutesPlayed}'`]}
+            accent={accent}
+          />
         </div>
         <RatingPill rating={row.rating.rating!} />
       </div>
       {highlights.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className="flex w-full flex-wrap gap-1.5">
           {highlights.map((c) => (
             <span
               key={c.label}
-              className="rounded-md bg-white/5 px-2 py-0.5 text-[10px] font-bold text-zinc-400"
+              className="rounded-lg bg-white/5 px-2 py-0.5 text-[10px] font-bold text-zinc-400"
             >
               {c.label}
             </span>
@@ -293,79 +245,78 @@ function PlayerOfTheMatch({
   );
 }
 
-function PerformerRow({
-  rank,
+function PlayerTile({
   row,
+  rank,
   onSelect,
 }: {
+  row: PerformerRow;
   rank: number;
-  row: PerformerRowData;
   onSelect?: (p: Player) => void;
 }) {
+  const accent = row.side === "home" ? "text-fenrix-volt" : "text-[color:var(--fenrix-cyan)]";
   return (
     <button
+      type="button"
       onClick={onSelect ? () => onSelect(row.player) : undefined}
-      className={`flex w-full items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-left transition ${
-        onSelect ? "hover:bg-white/[0.07]" : "cursor-default"
-      }`}
+      disabled={!onSelect}
+      className="fx-tap flex w-full flex-col gap-y-0.5 rounded-xl border border-[color:var(--fenrix-line)] bg-white/[0.03] px-2.5 py-2 text-left hover:brightness-110 disabled:cursor-default disabled:opacity-100"
     >
-      <span className="w-4 shrink-0 text-center text-xs font-black tabular-nums text-zinc-600">
-        {rank}
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-sm font-bold text-zinc-100">{row.player.name}</div>
-        <div className="truncate text-[10px] font-bold uppercase tracking-wider text-zinc-600">
-          #{row.player.jersey_number ?? "?"} · {row.teamShort}
-        </div>
+      <div className="flex w-full items-center justify-between gap-x-2">
+        <span className="text-[11px] font-bold tabular-nums text-zinc-600">{rank}</span>
+        <RatingPill rating={row.rating.rating!} />
       </div>
-      <RatingPill rating={row.rating.rating!} />
+      <span className="w-full truncate text-xs font-bold text-zinc-100">{row.player.name}</span>
+      <span className={`w-full truncate text-[10px] font-bold uppercase tracking-wider ${accent}`}>
+        #{row.player.jersey_number ?? "?"} {row.teamShort}
+      </span>
     </button>
   );
 }
 
 /**
- * One team's shootout row: filled volt dot = scored, hollow ring = missed.
+ * One team's shootout row: filled dot = scored, hollow ring = missed.
  * Reads left to right in kick order, the way a broadcast graphic does.
  */
 function ShootoutLine({
   name,
+  side,
   kicks,
   score,
   won,
 }: {
   name: string;
+  side: "home" | "away";
   kicks: ShootoutKick[];
   score: number;
   won: boolean;
 }) {
+  const accent = side === "home" ? "text-fenrix-volt" : "text-[color:var(--fenrix-cyan)]";
+  const dot = side === "home" ? "border-fenrix-volt bg-fenrix-volt" : "border-[color:var(--fenrix-cyan)] bg-[color:var(--fenrix-cyan)]";
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex w-full items-center gap-x-3">
       <span
-        className={`w-12 shrink-0 truncate text-xs font-black uppercase tracking-wider ${
-          won ? "text-fenrix-volt" : "text-zinc-300"
+        className={`w-12 shrink-0 truncate text-xs font-bold uppercase tracking-wider ${
+          won ? accent : "text-zinc-300"
         }`}
       >
         {name}
       </span>
-      <div className="flex flex-1 flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
         {kicks.map((k) => (
           <span
             key={k.id}
             title={`${k.playerName ?? "Unknown"} — ${k.scored ? "scored" : "missed"}`}
             aria-label={`${k.playerName ?? "Unknown"} ${k.scored ? "scored" : "missed"}`}
-            className={`h-3.5 w-3.5 rounded-full border-2 ${
-              k.scored ? "border-fenrix-volt bg-fenrix-volt" : "border-zinc-600 bg-transparent"
+            className={`h-3.5 w-3.5 shrink-0 rounded-full border-2 ${
+              k.scored ? dot : "border-zinc-600 bg-transparent"
             }`}
           />
         ))}
       </div>
-      <span
-        className={`shrink-0 text-lg font-black tabular-nums ${won ? "text-fenrix-volt" : "text-zinc-300"}`}
-      >
+      <span className={`shrink-0 text-lg font-bold tabular-nums ${won ? accent : "text-zinc-300"}`}>
         {score}
       </span>
     </div>
   );
 }
-
-export { FOOTBALL_REGULATION_PERIODS };

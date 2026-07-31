@@ -1,26 +1,22 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
+import type { Match, MatchEvent, Sport, Team } from "@/lib/supabase/types";
 import { computePeriodScores } from "@/lib/utils/periodScores";
-import { pct, totalRebounds } from "@/lib/utils/singleGameStats";
-import {
-  sumRosterStats,
-  countTeamEvents,
-  computeLeadProgression,
-  foulsByPeriod,
-  pointsInPaint,
-  benchPoints,
-} from "@/lib/match/teamStats";
+import { countTeamEvents, computeLeadProgression, foulsByPeriod } from "@/lib/match/teamStats";
+import { ComparisonShell, Block } from "./StatComparison";
 
 /**
- * Fenrix match report for basketball — the official-looking summary that sits
- * below the Team Comparison. Every number is read from the same event ledger
- * the box score uses; nothing here is stored or recomputed differently.
+ * Fenrix basketball match report — the official-looking summary below the
+ * Team Comparison.
  *
- * Layout is a three-column report rail (home · label · away) rather than more
- * comparison bars, so it reads as a printed game summary instead of repeating
- * the section above.
+ * Scope is deliberately narrow: this panel carries ONLY what the comparison
+ * above cannot express as a head-to-head bar. Team shooting splits, rebounding
+ * and the scoring breakdown used to be repeated here in a second table; they
+ * now live once, in the comparison. What is left is genuinely period-shaped
+ * data — how the game moved, quarter by quarter.
+ *
+ * Every figure is read from the same event ledger the box score uses.
  */
 
 type Props = {
@@ -28,21 +24,18 @@ type Props = {
   sport: Sport;
   homeTeam?: Team;
   awayTeam?: Team;
-  homeRoster: Player[];
-  awayRoster: Player[];
   events: MatchEvent[];
-  lineups?: MatchLineup[];
 };
+
+/** FIBA bonus threshold — 5 team fouls inside a quarter. */
+const BONUS_THRESHOLD = 5;
 
 export function BasketballMatchSummary({
   match,
   sport,
   homeTeam,
   awayTeam,
-  homeRoster,
-  awayRoster,
   events,
-  lineups = [],
 }: Props) {
   const live = useMemo(() => events.filter((e) => !e.voided_at), [events]);
 
@@ -59,330 +52,173 @@ export function BasketballMatchSummary({
     [events, sport, match.home_team_id, match.away_team_id]
   );
 
-  const h = useMemo(() => sumRosterStats(homeRoster, events, sport), [homeRoster, events, sport]);
-  const a = useMemo(() => sumRosterStats(awayRoster, events, sport), [awayRoster, events, sport]);
-
   const lead = useMemo(
     () => computeLeadProgression(events, sport, match.home_team_id, match.away_team_id),
     [events, sport, match.home_team_id, match.away_team_id]
   );
 
   // Only quarters that actually happened — an unplayed OT never renders.
-  const playedPeriods = periodScores.filter(
+  const played = periodScores.filter(
     (p) => p.period <= sport.periods.count || p.home > 0 || p.away > 0
   );
+  const periods = played.map((p) => p.period);
 
-  const homeFouls = foulsByPeriod(live, homeTeam?.id, ["foul"], playedPeriods.map((p) => p.period));
-  const awayFouls = foulsByPeriod(live, awayTeam?.id, ["foul"], playedPeriods.map((p) => p.period));
-
-  const zoneData = live.some((e) => {
-    const z = (e.details as { zone?: number } | null)?.zone;
-    return z !== undefined && z !== null;
-  });
-  const homePaint = zoneData ? pointsInPaint(live, homeTeam?.id) : null;
-  const awayPaint = zoneData ? pointsInPaint(live, awayTeam?.id) : null;
-  const homeBench = benchPoints(live, sport, homeTeam?.id, lineups);
-  const awayBench = benchPoints(live, sport, awayTeam?.id, lineups);
-
-  const twoMadeH = h.fgMade - h.threeMade;
-  const twoMadeA = a.fgMade - a.threeMade;
-  const twoAttH = h.fgAttempted - h.threeAttempted;
-  const twoAttA = a.fgAttempted - a.threeAttempted;
+  const homeFouls = foulsByPeriod(live, homeTeam?.id, ["foul"], periods);
+  const awayFouls = foulsByPeriod(live, awayTeam?.id, ["foul"], periods);
 
   if (live.length === 0) return null;
 
-  return (
-    <section className="rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl overflow-hidden">
-      <ReportHeader
-        homeShort={homeTeam?.short_name}
-        awayShort={awayTeam?.short_name}
-        homeScore={match.home_score ?? 0}
-        awayScore={match.away_score ?? 0}
-      />
+  const largest = Math.max(lead.largestLeadHome, lead.largestLeadAway);
+  const largestBy =
+    lead.largestLeadHome === lead.largestLeadAway
+      ? null
+      : lead.largestLeadHome > lead.largestLeadAway
+        ? { name: homeTeam?.short_name ?? "Home", side: "home" as const }
+        : { name: awayTeam?.short_name ?? "Away", side: "away" as const };
 
-      <div className="p-5 space-y-7">
-        {/* ── Quarter scores ───────────────────────────────────────── */}
+  return (
+    <ComparisonShell
+      homeShort={homeTeam?.short_name}
+      awayShort={awayTeam?.short_name}
+      title="Match Report"
+    >
+      <div className="flex w-full flex-col gap-y-6 md:gap-y-8">
+        {/* ── Scoring by quarter ───────────────────────────────────── */}
         <Block title="Scoring by Quarter">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[320px] text-xs">
-              <thead>
-                <tr className="border-b border-white/10 text-[9px] font-black uppercase tracking-widest text-zinc-500">
-                  <th className="py-2 pr-2 text-left">Team</th>
-                  {playedPeriods.map((p) => (
-                    <th key={p.period} className="px-1.5 py-2 text-center w-11">{p.label}</th>
-                  ))}
-                  <th className="pl-2 py-2 text-right w-12 text-fenrix-volt">T</th>
-                </tr>
-              </thead>
-              <tbody>
-                <QuarterRow
-                  name={homeTeam?.short_name ?? "Home"}
-                  cells={playedPeriods.map((p) => ({ value: p.home, won: p.home > p.away }))}
-                  total={match.home_score ?? 0}
-                  winner={(match.home_score ?? 0) > (match.away_score ?? 0)}
-                />
-                <QuarterRow
-                  name={awayTeam?.short_name ?? "Away"}
-                  cells={playedPeriods.map((p) => ({ value: p.away, won: p.away > p.home }))}
-                  total={match.away_score ?? 0}
-                  winner={(match.away_score ?? 0) > (match.home_score ?? 0)}
-                />
-              </tbody>
-            </table>
-          </div>
+          <PeriodTable
+            periods={played}
+            homeName={homeTeam?.short_name ?? "Home"}
+            awayName={awayTeam?.short_name ?? "Away"}
+            homeTotal={match.home_score ?? 0}
+            awayTotal={match.away_score ?? 0}
+          />
         </Block>
 
         {/* ── Lead progression ─────────────────────────────────────── */}
         <Block title="Lead Progression">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid w-full grid-cols-3 gap-2">
             <LeadTile
               label="Largest Lead"
-              value={`${Math.max(lead.largestLeadHome, lead.largestLeadAway)}`}
-              caption={
-                lead.largestLeadHome === lead.largestLeadAway
-                  ? "level"
-                  : lead.largestLeadHome > lead.largestLeadAway
-                    ? (homeTeam?.short_name ?? "Home")
-                    : (awayTeam?.short_name ?? "Away")
-              }
+              value={largest}
+              caption={largestBy?.name ?? "Level"}
+              side={largestBy?.side}
             />
-            <LeadTile label="Lead Changes" value={`${lead.leadChanges}`} />
-            <LeadTile label="Times Tied" value={`${lead.timesTied}`} />
-          </div>
-        </Block>
-
-        {/* ── Team shooting summary ────────────────────────────────── */}
-        <Block title="Team Shooting">
-          <div className="space-y-0.5">
-            <ReportRow
-              label="Field Goals"
-              home={`${h.fgMade}/${h.fgAttempted}`}
-              away={`${a.fgMade}/${a.fgAttempted}`}
-              homeSub={`${pct(h.fgMade, h.fgAttempted)}%`}
-              awaySub={`${pct(a.fgMade, a.fgAttempted)}%`}
-            />
-            <ReportRow
-              label="2-Point"
-              home={`${twoMadeH}/${twoAttH}`}
-              away={`${twoMadeA}/${twoAttA}`}
-              homeSub={`${pct(twoMadeH, twoAttH)}%`}
-              awaySub={`${pct(twoMadeA, twoAttA)}%`}
-            />
-            <ReportRow
-              label="3-Point"
-              home={`${h.threeMade}/${h.threeAttempted}`}
-              away={`${a.threeMade}/${a.threeAttempted}`}
-              homeSub={`${pct(h.threeMade, h.threeAttempted)}%`}
-              awaySub={`${pct(a.threeMade, a.threeAttempted)}%`}
-            />
-            <ReportRow
-              label="Free Throws"
-              home={`${h.ftMade}/${h.ftAttempted}`}
-              away={`${a.ftMade}/${a.ftAttempted}`}
-              homeSub={`${pct(h.ftMade, h.ftAttempted)}%`}
-              awaySub={`${pct(a.ftMade, a.ftAttempted)}%`}
-            />
-            <ReportRow label="Rebounds" home={totalRebounds(h)} away={totalRebounds(a)} />
-            <ReportRow label="Assists" home={h.assists} away={a.assists} />
-            <ReportRow label="Steals" home={h.steals} away={a.steals} />
-            <ReportRow label="Blocks" home={h.blocks} away={a.blocks} />
-            <ReportRow label="Turnovers" home={h.turnovers} away={a.turnovers} lowerIsBetter />
-          </div>
-        </Block>
-
-        {/* ── Scoring breakdown ────────────────────────────────────── */}
-        <Block title="Scoring Breakdown">
-          <div className="space-y-0.5">
-            {homePaint !== null && awayPaint !== null ? (
-              <ReportRow label="Points in the Paint" home={homePaint} away={awayPaint} />
-            ) : (
-              <UntrackedReportRow
-                label="Points in the Paint"
-                note="No shot locations captured in this game."
-              />
-            )}
-            {homeBench !== null && awayBench !== null ? (
-              <ReportRow label="Bench Points" home={homeBench} away={awayBench} />
-            ) : (
-              <UntrackedReportRow
-                label="Bench Points"
-                note="Needs a submitted starting five for both teams."
-              />
-            )}
-            <UntrackedReportRow
-              label="Fast Break Points"
-              note="Transition possessions are not flagged on a basket."
-            />
-            <UntrackedReportRow
-              label="Second Chance Points"
-              note="Requires linking a basket to a preceding offensive rebound."
-            />
+            <LeadTile label="Lead Changes" value={lead.leadChanges} />
+            <LeadTile label="Times Tied" value={lead.timesTied} />
           </div>
         </Block>
 
         {/* ── Team fouls by quarter ────────────────────────────────── */}
         <Block title="Team Fouls by Quarter">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[320px] text-xs">
-              <thead>
-                <tr className="border-b border-white/10 text-[9px] font-black uppercase tracking-widest text-zinc-500">
-                  <th className="py-2 pr-2 text-left">Team</th>
-                  {playedPeriods.map((p) => (
-                    <th key={p.period} className="px-1.5 py-2 text-center w-11">{p.label}</th>
-                  ))}
-                  <th className="pl-2 py-2 text-right w-12">Tot</th>
-                </tr>
-              </thead>
-              <tbody>
-                <FoulRow
-                  name={homeTeam?.short_name ?? "Home"}
-                  periods={playedPeriods.map((p) => p.period)}
-                  fouls={homeFouls}
-                  total={countTeamEvents(live, homeTeam?.id, ["foul"])}
-                />
-                <FoulRow
-                  name={awayTeam?.short_name ?? "Away"}
-                  periods={playedPeriods.map((p) => p.period)}
-                  fouls={awayFouls}
-                  total={countTeamEvents(live, awayTeam?.id, ["foul"])}
-                />
-              </tbody>
-            </table>
+          <div className="flex w-full flex-col gap-y-2">
+            <FoulTable
+              periods={played}
+              homeName={homeTeam?.short_name ?? "Home"}
+              awayName={awayTeam?.short_name ?? "Away"}
+              homeFouls={homeFouls}
+              awayFouls={awayFouls}
+              homeTotal={countTeamEvents(live, homeTeam?.id, ["foul"])}
+              awayTotal={countTeamEvents(live, awayTeam?.id, ["foul"])}
+            />
+            <p className="text-[10px] font-medium text-zinc-600">
+              Highlighted quarters reached {BONUS_THRESHOLD} team fouls (bonus).
+            </p>
           </div>
-          {/* FIBA's bonus threshold is 5 team fouls in a quarter. Flagging the
-              cell keeps the strip useful mid-game rather than purely archival. */}
-          <p className="mt-2 text-[10px] text-zinc-600">
-            Highlighted quarters reached 5 team fouls (bonus).
-          </p>
         </Block>
       </div>
-    </section>
+    </ComparisonShell>
   );
 }
 
-// ── Shared report primitives ────────────────────────────────────────────────
+// ── Period tables ───────────────────────────────────────────────────────────
 
-export function ReportHeader({
-  homeShort,
-  awayShort,
-  homeScore,
-  awayScore,
-  label = "Match Report",
+type PeriodRow = { period: number; label: string; home: number; away: number };
+
+/** Wide-content wrapper: scrolls inside itself so the page never does. */
+function ScrollX({ children }: { children: React.ReactNode }) {
+  return <div className="w-full overflow-x-auto">{children}</div>;
+}
+
+function PeriodTable({
+  periods,
+  homeName,
+  awayName,
+  homeTotal,
+  awayTotal,
 }: {
-  homeShort?: string;
-  awayShort?: string;
-  homeScore: number;
-  awayScore: number;
-  label?: string;
+  periods: PeriodRow[];
+  homeName: string;
+  awayName: string;
+  homeTotal: number;
+  awayTotal: number;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-white/[0.03] px-5 py-3">
-      <span className="min-w-0 flex-1 truncate text-sm font-black uppercase tracking-wider text-white">
-        {homeShort ?? "Home"}
-      </span>
-      <div className="shrink-0 text-center">
-        <div className="text-lg font-black tabular-nums text-white">
-          {homeScore} <span className="text-zinc-600">–</span> {awayScore}
-        </div>
-        <div className="text-[9px] font-black uppercase tracking-widest text-fenrix-volt">{label}</div>
-      </div>
-      <span className="min-w-0 flex-1 truncate text-right text-sm font-black uppercase tracking-wider text-white">
-        {awayShort ?? "Away"}
-      </span>
-    </div>
+    <ScrollX>
+      <table className="w-full min-w-[300px] text-xs">
+        <thead>
+          <tr className="border-b border-[color:var(--fenrix-line)] text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            <th className="py-2 pr-2 text-left">Team</th>
+            {periods.map((p) => (
+              <th key={p.period} className="w-11 px-1.5 py-2 text-center">
+                {p.label}
+              </th>
+            ))}
+            <th className="w-12 py-2 pl-2 text-right text-zinc-300">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          <ScoreRow
+            name={homeName}
+            side="home"
+            cells={periods.map((p) => ({ value: p.home, won: p.home > p.away }))}
+            total={homeTotal}
+            winner={homeTotal > awayTotal}
+          />
+          <ScoreRow
+            name={awayName}
+            side="away"
+            cells={periods.map((p) => ({ value: p.away, won: p.away > p.home }))}
+            total={awayTotal}
+            winner={awayTotal > homeTotal}
+          />
+        </tbody>
+      </table>
+    </ScrollX>
   );
 }
 
-export function Block({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="mb-3 flex items-center gap-3">
-        <p className="fx-label-sm shrink-0">{title}</p>
-        <span aria-hidden className="fx-rule-x flex-1" />
-      </div>
-      {children}
-    </div>
-  );
-}
-
-/** home · label · away report line. Leader is volt; ties stay neutral. */
-export function ReportRow({
-  label,
-  home,
-  away,
-  homeSub,
-  awaySub,
-  lowerIsBetter = false,
-}: {
-  label: string;
-  home: number | string;
-  away: number | string;
-  homeSub?: string;
-  awaySub?: string;
-  lowerIsBetter?: boolean;
-}) {
-  const hn = typeof home === "number" ? home : null;
-  const an = typeof away === "number" ? away : null;
-  const homeWins = hn !== null && an !== null && (lowerIsBetter ? hn < an : hn > an);
-  const awayWins = hn !== null && an !== null && (lowerIsBetter ? an < hn : an > hn);
-
-  return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-white/5 py-2 last:border-0">
-      <div className={`text-left text-sm font-black tabular-nums ${homeWins ? "text-fenrix-volt" : "text-zinc-200"}`}>
-        {home}
-        {homeSub && <span className="ml-1.5 text-[10px] font-bold text-zinc-500">{homeSub}</span>}
-      </div>
-      <div className="text-center text-[10px] font-black uppercase tracking-widest text-zinc-500">{label}</div>
-      <div className={`text-right text-sm font-black tabular-nums ${awayWins ? "text-fenrix-volt" : "text-zinc-200"}`}>
-        {awaySub && <span className="mr-1.5 text-[10px] font-bold text-zinc-500">{awaySub}</span>}
-        {away}
-      </div>
-    </div>
-  );
-}
-
-export function UntrackedReportRow({ label, note }: { label: string; note: string }) {
-  return (
-    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-white/5 py-2 last:border-0">
-      <div className="text-left text-sm font-black text-zinc-700">—</div>
-      <div className="text-center">
-        <div className="text-[10px] font-black uppercase tracking-widest text-zinc-600">{label}</div>
-        <div className="text-[9px] leading-snug text-zinc-700">{note}</div>
-      </div>
-      <div className="text-right text-sm font-black text-zinc-700">—</div>
-    </div>
-  );
-}
-
-function QuarterRow({
+function ScoreRow({
   name,
+  side,
   cells,
   total,
   winner,
 }: {
   name: string;
+  side: "home" | "away";
   cells: { value: number; won: boolean }[];
   total: number;
   winner: boolean;
 }) {
+  const accent = side === "home" ? "text-fenrix-volt" : "text-[color:var(--fenrix-cyan)]";
   return (
-    <tr className="border-b border-white/5 last:border-0">
-      <td className="py-2.5 pr-2 text-left text-xs font-black uppercase tracking-wider text-white truncate">
+    <tr className="border-b border-[color:var(--fenrix-line)] last:border-0">
+      <td className={`truncate py-2.5 pr-2 text-left text-xs font-bold uppercase tracking-wider ${accent}`}>
         {name}
       </td>
       {cells.map((c, i) => (
         <td
           key={i}
-          className={`px-1.5 py-2.5 text-center text-sm font-black tabular-nums ${
-            c.won ? "text-fenrix-volt" : "text-zinc-300"
+          className={`px-1.5 py-2.5 text-center text-sm font-bold tabular-nums ${
+            c.won ? accent : "text-zinc-300"
           }`}
         >
           {c.value}
         </td>
       ))}
       <td
-        className={`pl-2 py-2.5 text-right text-base font-black tabular-nums ${
-          winner ? "text-fenrix-volt" : "text-zinc-200"
+        className={`py-2.5 pl-2 text-right text-base font-bold tabular-nums ${
+          winner ? accent : "text-zinc-200"
         }`}
       >
         {total}
@@ -391,29 +227,72 @@ function QuarterRow({
   );
 }
 
+function FoulTable({
+  periods,
+  homeName,
+  awayName,
+  homeFouls,
+  awayFouls,
+  homeTotal,
+  awayTotal,
+}: {
+  periods: PeriodRow[];
+  homeName: string;
+  awayName: string;
+  homeFouls: Record<number, number>;
+  awayFouls: Record<number, number>;
+  homeTotal: number;
+  awayTotal: number;
+}) {
+  return (
+    <ScrollX>
+      <table className="w-full min-w-[300px] text-xs">
+        <thead>
+          <tr className="border-b border-[color:var(--fenrix-line)] text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+            <th className="py-2 pr-2 text-left">Team</th>
+            {periods.map((p) => (
+              <th key={p.period} className="w-11 px-1.5 py-2 text-center">
+                {p.label}
+              </th>
+            ))}
+            <th className="w-12 py-2 pl-2 text-right text-zinc-300">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          <FoulRow name={homeName} side="home" periods={periods} fouls={homeFouls} total={homeTotal} />
+          <FoulRow name={awayName} side="away" periods={periods} fouls={awayFouls} total={awayTotal} />
+        </tbody>
+      </table>
+    </ScrollX>
+  );
+}
+
 function FoulRow({
   name,
+  side,
   periods,
   fouls,
   total,
 }: {
   name: string;
-  periods: number[];
+  side: "home" | "away";
+  periods: PeriodRow[];
   fouls: Record<number, number>;
   total: number;
 }) {
+  const accent = side === "home" ? "text-fenrix-volt" : "text-[color:var(--fenrix-cyan)]";
   return (
-    <tr className="border-b border-white/5 last:border-0">
-      <td className="py-2.5 pr-2 text-left text-xs font-black uppercase tracking-wider text-white truncate">
+    <tr className="border-b border-[color:var(--fenrix-line)] last:border-0">
+      <td className={`truncate py-2.5 pr-2 text-left text-xs font-bold uppercase tracking-wider ${accent}`}>
         {name}
       </td>
       {periods.map((p) => {
-        const n = fouls[p] ?? 0;
-        const bonus = n >= 5;
+        const n = fouls[p.period] ?? 0;
+        const bonus = n >= BONUS_THRESHOLD;
         return (
-          <td key={p} className="px-1.5 py-2.5 text-center">
+          <td key={p.period} className="px-1.5 py-2.5 text-center">
             <span
-              className={`inline-grid h-6 w-6 place-items-center rounded-md text-xs font-black tabular-nums ${
+              className={`inline-grid h-6 w-6 place-items-center rounded-lg text-xs font-bold tabular-nums ${
                 bonus ? "bg-fenrix-crimson/15 text-fenrix-crimson" : "text-zinc-300"
               }`}
             >
@@ -422,19 +301,35 @@ function FoulRow({
           </td>
         );
       })}
-      <td className="pl-2 py-2.5 text-right text-sm font-black tabular-nums text-zinc-200">{total}</td>
+      <td className="py-2.5 pl-2 text-right text-sm font-bold tabular-nums text-zinc-200">{total}</td>
     </tr>
   );
 }
 
-function LeadTile({ label, value, caption }: { label: string; value: string; caption?: string }) {
+function LeadTile({
+  label,
+  value,
+  caption,
+  side,
+}: {
+  label: string;
+  value: number;
+  caption?: string;
+  side?: "home" | "away";
+}) {
+  const accent =
+    side === "away" ? "text-[color:var(--fenrix-cyan)]" : side === "home" ? "text-fenrix-volt" : "text-zinc-200";
   return (
-    <div className="rounded-xl border border-white/10 bg-white/[0.03] px-2 py-3 text-center">
-      <div className="text-2xl font-black tabular-nums text-fenrix-volt leading-none">{value}</div>
-      <div className="mt-1.5 text-[9px] font-black uppercase tracking-widest text-zinc-500 leading-tight">
+    <div className="flex flex-col items-center gap-y-1.5 rounded-xl border border-[color:var(--fenrix-line)] bg-white/[0.03] px-2 py-3">
+      <div className={`text-2xl font-bold leading-none tabular-nums ${accent}`}>{value}</div>
+      <div className="text-center text-[10px] font-bold uppercase tracking-wider leading-tight text-zinc-500">
         {label}
       </div>
-      {caption && <div className="mt-0.5 text-[9px] font-bold text-zinc-600 truncate">{caption}</div>}
+      {caption && (
+        <div className="w-full truncate text-center text-[10px] font-bold uppercase tracking-wider text-zinc-600">
+          {caption}
+        </div>
+      )}
     </div>
   );
 }

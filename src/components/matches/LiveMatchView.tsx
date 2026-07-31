@@ -224,10 +224,7 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
               sport={sport}
               homeTeam={match.home_team}
               awayTeam={match.away_team}
-              homeRoster={homeRoster}
-              awayRoster={awayRoster}
               events={events}
-              lineups={lineups}
             />
           )}
           {sport.slug === "football" && (

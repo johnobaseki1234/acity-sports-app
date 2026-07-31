@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
 import { sumRosterStats, buildFootballStatGroups, buildBasketballStatGroups } from "@/lib/match/teamStats";
-import { ComparisonShell, StatGroupList, StatBar } from "./StatComparison";
+import { ComparisonShell, StatGroupList, SplitStatBar } from "./StatComparison";
 
 type Props = {
   homeTeam?: Team;
@@ -76,9 +76,9 @@ function VolleyballCenter({
 
   return (
     <ComparisonShell homeShort={homeTeam?.short_name} awayShort={awayTeam?.short_name} title="Team Comparison">
-      <div className="space-y-4">
-        <StatBar label="Points" home={home.score} away={away.score} />
-        <StatBar label="Blocks" home={home.blocks} away={away.blocks} />
+      <div className="flex w-full flex-col gap-y-4">
+        <SplitStatBar label="Points" home={home.score} away={away.score} />
+        <SplitStatBar label="Blocks" home={home.blocks} away={away.blocks} />
       </div>
     </ComparisonShell>
   );
