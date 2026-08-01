@@ -11,7 +11,10 @@ import { getActiveSeasons } from "@/lib/utils/leagues";
 const BASE_ITEMS: { label: string; Icon: LucideIcon; href: string; match: (p: string) => boolean }[] = [
   { label: "Home",      Icon: Home,          href: "/",                    match: (p) => p === "/" },
   { label: "Fixtures",  Icon: Calendar,      href: "/fixtures",            match: (p) => p.startsWith("/fixtures") },
-  { label: "Standings", Icon: Trophy,        href: "/standings/basketball", match: (p) => p.startsWith("/standings") },
+  // Default to the smart /standings index, which resolves the right sport
+  // server-agnostically rather than baking basketball into the cold render —
+  // a football-only school used to see a basketball table on first paint.
+  { label: "Standings", Icon: Trophy,        href: "/standings",           match: (p) => p.startsWith("/standings") },
   { label: "Stats",     Icon: BarChart2,     href: "/leaders",             match: (p) => p.startsWith("/leaders") },
   { label: "Transfers", Icon: ArrowLeftRight, href: "/transfers",          match: (p) => p.startsWith("/transfers") },
 ];
@@ -19,18 +22,21 @@ const BASE_ITEMS: { label: string; Icon: LucideIcon; href: string; match: (p: st
 export default function BottomNav() {
   const pathname = usePathname();
   const { leagueIds } = useLeagueOfInterest();
-  const [standingsHref, setStandingsHref] = useState("/standings/basketball");
+  const [standingsHref, setStandingsHref] = useState("/standings");
 
   useEffect(() => {
-    if (leagueIds.length === 0) return;
     let cancelled = false;
     (async () => {
       const supabase = createClient();
       const seasons = await getActiveSeasons(supabase);
       if (cancelled) return;
-      const preferred = seasons.find((s) => leagueIds.includes(s.id));
+      // Prefer the league the visitor actually follows; otherwise fall back to
+      // the first active season's sport rather than a hardcoded basketball.
+      const preferred =
+        seasons.find((s) => leagueIds.includes(s.id)) ?? seasons[0];
       if (preferred?.sport?.slug) {
-        setStandingsHref(`/standings/${preferred.sport.slug}?season=${preferred.id}`);
+        const q = leagueIds.includes(preferred.id) ? `?season=${preferred.id}` : "";
+        setStandingsHref(`/standings/${preferred.sport.slug}${q}`);
       }
     })();
     return () => {

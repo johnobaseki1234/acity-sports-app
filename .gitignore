@@ -8,3 +8,14 @@ out/
 next-env.d.ts
 .vercel
 .env*
+
+# Local design/media working files and scratch — not source (audit T14 / P2-16)
+.obsidian/
+artifacts/
+ai reviews
+test tpurnament/
+Fenrix sports design system/
+Fenrix sports design system.zip
+*.pptx
+fenrix-shattered-emblem.png
+_fmttest.mjs
