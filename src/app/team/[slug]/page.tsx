@@ -662,7 +662,16 @@ function FootballRoster({
       </div>
 
       {goalkeepers.length > 0 && (
-        <FootballStatTable title="Goalkeepers" rows={goalkeepers} isGoalkeeper teamColor={teamColor} />
+        <>
+          <FootballStatTable title="Goalkeepers" rows={goalkeepers} isGoalkeeper teamColor={teamColor} />
+          {/* M7: clean sheets / goals against are attributed to any keeper who
+              started in the GK slot for the whole match, since Fenrix has no
+              per-spell concession data. State the limitation rather than imply
+              a precision the data doesn't have. */}
+          <p className="mt-1.5 text-[10px] leading-snug text-zinc-500">
+            Clean sheets &amp; goals against count the full match for the listed keeper; mid-match keeper changes are not yet split by minute.
+          </p>
+        </>
       )}
       {defenders.length > 0 && (
         <FootballStatTable title="Defenders" rows={defenders} isGoalkeeper={false} teamColor={teamColor} />

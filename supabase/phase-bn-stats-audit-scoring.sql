@@ -171,6 +171,9 @@ ast as (
     and me.voided_at is null
     and m.status = 'finished'
     and m.match_type <> 'friendly'
+    -- A penalty is won, not assisted — no professional provider credits an
+    -- assist on penalty_scored, so exclude it here (audit M8).
+    and me.event_type <> 'penalty_scored'
   group by me.assist_player_id
 ),
 cs as (
@@ -333,6 +336,8 @@ ast as (
     and me.voided_at is null
     and m.status = 'finished'
     and m.match_type <> 'friendly'
+    -- Exclude penalty assists (audit M8) — see the career CTE above.
+    and me.event_type <> 'penalty_scored'
   group by me.assist_player_id, m.season_id
 ),
 -- Appearances = evented matches UNION submitted starters (football), so a
