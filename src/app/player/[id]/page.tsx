@@ -1,4 +1,4 @@
-import { createClient } from "../../../lib/supabase/server";
+import { createPublicClient } from "../../../lib/supabase/public";
 import { notFound } from "next/navigation";
 import { Trophy, Award, Activity } from "lucide-react";
 import { PlayerStatsTabs, type SportStatBlock, type StatLine } from "./PlayerStatsTabs";
@@ -121,7 +121,11 @@ const EVENT_SELECT = `
   )
 `;
 
-type SupabaseLike = Awaited<ReturnType<typeof createClient>>;
+// Public athlete profile — season stats and match log change on the order of
+// minutes; cache and revalidate rather than a cold read set per hit (audit M4).
+export const revalidate = 60;
+
+type SupabaseLike = ReturnType<typeof createPublicClient>;
 
 async function getTeamSport(
   supabase: SupabaseLike,
@@ -141,7 +145,7 @@ async function getTeamSport(
 export default async function PlayerProfilePage({ params, searchParams }: PlayerPageProps) {
   const { id } = await params;
   const { fromMatch } = await searchParams;
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   const { data: player, error: playerError } = await supabase
     .from("players")

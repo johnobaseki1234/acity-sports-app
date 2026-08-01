@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 import { computeStandings, tiebreakersFor, describeTiebreakers } from "@/lib/utils/standings";
 import { enrichBasketballStandings, type BasketballRow } from "@/lib/utils/basketballStandings";
 import { SportIcon } from "@/components/ui/SportIcon";
@@ -13,6 +13,11 @@ import { fetchSeasonSeries, isSingleSeriesSeason } from "@/lib/series/fetchSerie
 import { zonesFor, zoneAt, isZoneBoundary } from "@/lib/standings/qualification";
 import { Trophy, Swords, ArrowRight } from "lucide-react";
 import type { Match, PlayoffSeries, Season, Sport, Team } from "@/lib/supabase/types";
+
+// Public league table, identical for every visitor and changing only when a
+// match finishes — cache it and revalidate at most once a minute rather than
+// re-running this multi-query render on every hit (audit M4).
+export const revalidate = 60;
 
 type FormResult = "W" | "D" | "L";
 
@@ -48,7 +53,7 @@ export default async function StandingsPage({
   searchParams: Promise<{ season?: string }>;
 }) {
   const [{ sport: sportSlug }, { season: requestedSeasonId }] = await Promise.all([params, searchParams]);
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   const [{ data: sport }, allSeasons] = await Promise.all([
     supabase.from("sports").select("*").eq("slug", sportSlug).single(),

@@ -1,10 +1,14 @@
-import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 import { CalendarDays } from "lucide-react";
 import { FixturesCalendar } from "@/components/fixtures/FixturesCalendar";
 import { getActiveSeasons } from "@/lib/utils/leagues";
 import type { Match } from "@/lib/supabase/types";
 
-export const dynamic = "force-dynamic";
+// Fixtures are identical for every visitor and change on the order of minutes,
+// so serve a statically-rendered page and refresh it at most once a minute
+// instead of a cold set of Supabase reads on every hit (audit M4). Was
+// force-dynamic — the opposite of what this read-only calendar needs.
+export const revalidate = 60;
 
 const MATCH_SELECT = `
   *,
@@ -14,7 +18,7 @@ const MATCH_SELECT = `
 `;
 
 export default async function FixturesPage() {
-  const supabase = await createClient();
+  const supabase = createPublicClient();
   const [{ data }, seasons] = await Promise.all([
     supabase.from("matches").select(MATCH_SELECT).order("scheduled_at", { ascending: true }),
     // Tournament games belong in the calendar too — only standings/league picker hide them.

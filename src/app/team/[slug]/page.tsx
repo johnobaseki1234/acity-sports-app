@@ -1,4 +1,4 @@
-import { createClient } from "../../../lib/supabase/server";
+import { createPublicClient } from "../../../lib/supabase/public";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Award, Users, ClipboardList } from "lucide-react";
@@ -25,9 +25,13 @@ type CareerStats = CareerTotals & {
   tackles?: number | null;
 };
 
+// Public team page (roster, staff, season stats) — cache and revalidate at
+// most once a minute rather than a cold read set per hit (audit M4).
+export const revalidate = 60;
+
 export default async function TeamProfilePage({ params }: TeamPageProps) {
   const { slug } = await params;
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   const { data: team, error: teamError } = await supabase
     .from("teams")
