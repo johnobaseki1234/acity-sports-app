@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import type { StaffRole } from "@/lib/supabase/types";
-import { checkAdmin } from "@/lib/auth/adminGuard";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 
 export type StaffResult = { ok: true } | { ok: false; error: string };
 
@@ -36,6 +36,7 @@ export async function addTeamStaff(input: {
   });
   if (error) return { ok: false, error: error.message };
 
+  await auditLog(admin.ctx.userId, "staff.add", { type: "team", id: input.teamId, label: name }, { role: input.role });
   revalidatePath(`/admin/teams/${input.teamId}`);
   revalidatePath("/team", "layout");
   return { ok: true };
@@ -47,6 +48,7 @@ export async function removeTeamStaff(staffId: string, teamId: string): Promise<
   const { supabase } = admin.ctx;
   const { error } = await supabase.from("team_staff").delete().eq("id", staffId);
   if (error) return { ok: false, error: error.message };
+  await auditLog(admin.ctx.userId, "staff.remove", { type: "team", id: teamId, label: staffId });
   revalidatePath(`/admin/teams/${teamId}`);
   revalidatePath("/team", "layout");
   return { ok: true };
@@ -83,6 +85,7 @@ export async function setSquadRole(input: {
     .eq("id", input.playerId);
   if (error) return { ok: false, error: error.message };
 
+  await auditLog(admin.ctx.userId, "player.squad_role", { type: "player", id: input.playerId }, { team_id: input.teamId, role: input.role });
   revalidatePath(`/admin/teams/${input.teamId}`);
   revalidatePath("/team", "layout");
   return { ok: true };

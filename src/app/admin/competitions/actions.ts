@@ -1,7 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
-import { checkAdmin } from "@/lib/auth/adminGuard";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 import { revalidatePath } from "next/cache";
 import { computeStandings } from "@/lib/utils/standings";
 import { generateDoubleRoundRobin, matchweekCount, pairingKey } from "@/lib/football/roundRobin";
@@ -18,7 +18,7 @@ function firstOf<T>(v: T | T[] | null | undefined): T | undefined {
 type SupabaseServer = Awaited<ReturnType<typeof createClient>>;
 type LoadedLeague =
   | { ok: false; error: string }
-  | { ok: true; season: Season; supabase: SupabaseServer };
+  | { ok: true; season: Season; supabase: SupabaseServer; userId: string };
 
 /**
  * Loads a league season, optionally restricted to specific sports. The
@@ -35,7 +35,7 @@ async function loadLeagueSeason(
   // cup) funnels through here, so one guard covers the lot.
   const admin = await checkAdmin();
   if (!admin.ok) return { ok: false, error: admin.error };
-  const { supabase } = admin.ctx;
+  const { supabase, userId } = admin.ctx;
   const { data } = await supabase
     .from("seasons")
     .select("*, sport:sports(slug, name)")
@@ -50,7 +50,7 @@ async function loadLeagueSeason(
   }
   if (season.is_tournament) return { ok: false, error: "Pick the league season, not a cup/tournament." };
   if (season.is_friendlies) return { ok: false, error: "Friendlies containers have no league schedule." };
-  return { ok: true, season, supabase };
+  return { ok: true, season, supabase, userId };
 }
 
 const loadFootballLeague = (seasonId: string) => loadLeagueSeason(seasonId, ["football"]);
@@ -71,7 +71,7 @@ export async function generateLeagueFixtures(input: {
 }): Promise<CompetitionResult> {
   const loaded = await loadLeagueSeason(input.seasonId, ["football", "basketball"]);
   if (!loaded.ok) return { ok: false, error: loaded.error };
-  const { season, supabase } = loaded;
+  const { season, supabase, userId } = loaded;
 
   if (!input.startDate || Number.isNaN(new Date(input.startDate).getTime())) {
     return { ok: false, error: "Set a valid start date." };
@@ -146,6 +146,12 @@ export async function generateLeagueFixtures(input: {
   const weeks = matchweekCount(teamIds.length);
   await supabase.from("seasons").update({ regular_season_matchweeks: weeks }).eq("id", season.id);
 
+  await auditLog(userId, "competition.generate_fixtures", { type: "season", id: season.id, label: season.name }, {
+    fixtures: fixtures.length,
+    weeks,
+    finished_preserved: finished.length,
+    unplayed_replaced: unplayed.length,
+  });
   revalidatePath(`/admin/seasons/${season.id}`);
   revalidatePath("/admin/matches", "layout");
   return {
@@ -259,6 +265,11 @@ export async function drawGroupStage(input: {
   const rounds = Math.max(...fixtures.map((f) => f.round), 0);
   await supabase.from("seasons").update({ regular_season_matchweeks: rounds }).eq("id", season.id);
 
+  await auditLog(admin.ctx.userId, "competition.draw_groups", { type: "season", id: season.id, label: season.name }, {
+    groupCount,
+    fixtures: fixtures.length,
+    rounds,
+  });
   revalidatePath(`/admin/seasons/${season.id}`, "layout");
   revalidatePath("/admin/matches", "layout");
   const shape = Object.entries(groups)
@@ -300,11 +311,12 @@ export async function generateAghaCup(input: {
 }): Promise<CompetitionResult> {
   const loaded = await loadFootballLeague(input.leagueSeasonId);
   if (!loaded.ok) return { ok: false, error: loaded.error };
-  const { season, supabase } = loaded;
+  const { season, supabase, userId } = loaded;
 
   const res = await seedAghaCup(supabase, season, new Date(input.round1At), input.venue);
   if (!res.ok) return res;
 
+  await auditLog(userId, "competition.seed_agha_cup", { type: "season", id: season.id, label: season.name });
   revalidatePath(`/admin/seasons/${season.id}`);
   revalidatePath("/admin/matches", "layout");
   return { ok: true, message: "Agha Cup drawn — semifinals randomised from the top 4." };
@@ -323,7 +335,7 @@ export async function generateChampionsLeague(input: {
 }): Promise<CompetitionResult> {
   const loaded = await loadLeagueSeason(input.leagueSeasonId, ["football"]);
   if (!loaded.ok) return { ok: false, error: loaded.error };
-  const { season, supabase } = loaded;
+  const { season, supabase, userId } = loaded;
 
   if (!input.round1At || Number.isNaN(new Date(input.round1At).getTime())) {
     return { ok: false, error: "Set a valid qualifying-round date." };
@@ -332,6 +344,7 @@ export async function generateChampionsLeague(input: {
   const res = await seedChampionsLeague(supabase, season, new Date(input.round1At), input.venue ?? "TBD");
   if (!res.ok) return res;
 
+  await auditLog(userId, "competition.seed_champions_league", { type: "season", id: season.id, label: season.name });
   revalidatePath(`/admin/seasons/${season.id}`, "layout");
   revalidatePath("/admin/matches", "layout");
   return {
@@ -360,6 +373,10 @@ export async function syncCompetitionProgression(input: {
     nextRoundAt: input.nextRoundAt,
     venue: input.venue,
   });
+  await auditLog(admin.ctx.userId, "competition.sync_progression", { type: "season", id: input.leagueSeasonId }, {
+    ok: res.ok,
+    message: "message" in res ? res.message : ("error" in res ? res.error : undefined),
+  });
   revalidatePath("/admin/seasons", "layout");
   revalidatePath("/admin/matches", "layout");
   return res;
@@ -377,7 +394,7 @@ export async function setupSuperCup(input: {
 }): Promise<CompetitionResult> {
   const loaded = await loadFootballLeague(input.leagueSeasonId);
   if (!loaded.ok) return { ok: false, error: loaded.error };
-  const { season, supabase } = loaded;
+  const { season, supabase, userId } = loaded;
 
   if (!input.scheduledAt || Number.isNaN(new Date(input.scheduledAt).getTime())) {
     return { ok: false, error: "Set a valid date & time." };
@@ -479,6 +496,10 @@ export async function setupSuperCup(input: {
   });
   if (matchError) return { ok: false, error: matchError.message };
 
+  await auditLog(userId, "competition.setup_super_cup", { type: "season", id: superSeasonId, label: `Super Cup · ${season.name}` }, {
+    league_champion: leagueChampion,
+    opponent,
+  });
   revalidatePath(`/admin/seasons/${season.id}`);
   revalidatePath(`/tournaments/${superSeasonId}`);
   return { ok: true, message: "Super Cup fixture created." };
