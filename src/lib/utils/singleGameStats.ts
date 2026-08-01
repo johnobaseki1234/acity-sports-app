@@ -197,6 +197,31 @@ export function pct(made: number, attempted: number): number {
 }
 
 /**
+ * Effective field goal % — standard shooting-efficiency metric that credits a
+ * three-pointer with the extra point it is worth: (FGM + 0.5·3PM) / FGA.
+ *
+ * Pure derivation from the made/missed shot pairs already in the ledger; no
+ * new event type is needed. Returns `null` (not 0) when the team took no field
+ * goal attempt, so the Match Centre can drop the row rather than show a fake 0%.
+ */
+export function effectiveFgPct(stats: SingleGameStats): number | null {
+  if (stats.fgAttempted <= 0) return null;
+  return Math.round(((stats.fgMade + 0.5 * stats.threeMade) / stats.fgAttempted) * 1000) / 10;
+}
+
+/**
+ * True shooting % — points per scoring possession, the metric that folds free
+ * throws and threes into one efficiency number: PTS / (2·(FGA + 0.44·FTA)).
+ * 0.44 is the league-standard estimate of the share of FTAs that end a
+ * possession. Null when there were no shot or free-throw attempts at all.
+ */
+export function trueShootingPct(stats: SingleGameStats): number | null {
+  const denom = 2 * (stats.fgAttempted + 0.44 * stats.ftAttempted);
+  if (denom <= 0) return null;
+  return Math.round((stats.score / denom) * 1000) / 10;
+}
+
+/**
  * Real shot-zone telemetry for a player, aggregated from match_events whose
  * `details.zone` was captured live in the scorer console. Only counts shots
  * that carry real zone data — never fabricates a distribution.

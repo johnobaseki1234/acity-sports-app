@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { computeSingleGameStats } from "./singleGameStats";
+import {
+  computeSingleGameStats,
+  effectiveFgPct,
+  trueShootingPct,
+  EMPTY_GAME_STATS,
+  type SingleGameStats,
+} from "./singleGameStats";
 import type { MatchEvent, Sport } from "@/lib/supabase/types";
 
 const football = {
@@ -145,5 +151,36 @@ describe("ledger integrity", () => {
     const s = stats([ev({ event_type: "goal", player_id: "p2", assist_player_id: "p1" })]);
     expect(s.score).toBe(0);
     expect(s.assists).toBe(1);
+  });
+});
+
+describe("advanced shooting efficiency", () => {
+  const line = (over: Partial<SingleGameStats>): SingleGameStats => ({ ...EMPTY_GAME_STATS, ...over });
+
+  it("effective FG% credits the extra point of a three", () => {
+    // 10/20 FG with 2 threes → (10 + 0.5·2) / 20 = 55.0
+    expect(effectiveFgPct(line({ fgMade: 10, fgAttempted: 20, threeMade: 2 }))).toBe(55);
+  });
+
+  it("effective FG% equals FG% when no threes were made", () => {
+    expect(effectiveFgPct(line({ fgMade: 8, fgAttempted: 20 }))).toBe(40);
+  });
+
+  it("effective FG% is null with no field-goal attempts", () => {
+    expect(effectiveFgPct(line({ ftMade: 2, ftAttempted: 2 }))).toBeNull();
+  });
+
+  it("true shooting% folds free throws into the possession estimate", () => {
+    // 25 pts on 20 FGA + 5 FTA → 25 / (2·(20 + 0.44·5)) = 56.3
+    expect(trueShootingPct(line({ score: 25, fgAttempted: 20, ftAttempted: 5 }))).toBe(56.3);
+  });
+
+  it("true shooting% can be computed from free throws alone", () => {
+    // 4 pts on 0 FGA + 4 FTA → 4 / (2·0.44·4) = 113.6
+    expect(trueShootingPct(line({ score: 4, ftAttempted: 4 }))).toBe(113.6);
+  });
+
+  it("true shooting% is null when nothing was attempted", () => {
+    expect(trueShootingPct(line({ score: 0 }))).toBeNull();
   });
 });

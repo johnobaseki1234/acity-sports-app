@@ -22,6 +22,8 @@ import {
   computeSingleGameStats,
   totalRebounds,
   pct,
+  effectiveFgPct,
+  trueShootingPct,
   scoreValueFor,
   EMPTY_GAME_STATS,
   type SingleGameStats,
@@ -385,6 +387,30 @@ export function buildBasketballStatGroups(input: {
           format: "pct",
           homeDetail: `${h.ftMade}/${h.ftAttempted}`,
           awayDetail: `${a.ftMade}/${a.ftAttempted}`,
+        },
+      ],
+    },
+    {
+      // Advanced shooting efficiency (audit L2): both are pure derivations of
+      // the shot ledger — no new event type — so they surface as real rows and
+      // drop out (via the null convention) only when a side took no attempts.
+      title: "Shooting Efficiency",
+      rows: [
+        {
+          label: "Effective FG %",
+          home: effectiveFgPct(h),
+          away: effectiveFgPct(a),
+          format: "pct",
+          homeDetail: `${h.fgMade}/${h.fgAttempted}, ${h.threeMade} 3PM`,
+          awayDetail: `${a.fgMade}/${a.fgAttempted}, ${a.threeMade} 3PM`,
+        },
+        {
+          label: "True Shooting %",
+          home: trueShootingPct(h),
+          away: trueShootingPct(a),
+          format: "pct",
+          homeDetail: `${h.score} pts`,
+          awayDetail: `${a.score} pts`,
         },
       ],
     },

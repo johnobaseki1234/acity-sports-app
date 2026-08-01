@@ -570,6 +570,61 @@ Only `player/[id]` and `team/[slug]` have `error.tsx`. A malformed row anywhere 
 
 ## 6. LOW PRIORITY / ROADMAP
 
+> **STATUS — 2026-08-01, Low-priority code pass.** Worked the L-list for anything
+> implementable in code alone (no external services, no new infrastructure, no
+> migration — direct Postgres remains unreachable from this machine).
+> Verification: `tsc --noEmit` clean, **197 unit tests pass**.
+>
+> **Implemented:**
+> - **L2 (partial) — advanced basketball shooting metrics.** Added pure
+>   `effectiveFgPct` and `trueShootingPct` helpers
+>   ([singleGameStats.ts](src/lib/utils/singleGameStats.ts)) derived entirely
+>   from the made/missed shot pairs already in the ledger — no new event type.
+>   Surfaced as a **"Shooting Efficiency"** group (Effective FG %, True Shooting %)
+>   in the basketball Match Centre. Both return `null` (not a fake `0%`) when a
+>   side took no attempts, so the row drops out under the same convention as
+>   everything else. **6 new unit tests.** The rest of L2 (usage rate,
+>   plus/minus, pace, ORtg/DRtg) needs possession counts and per-player minutes
+>   — neither is recorded — so it stays on the roadmap.
+> - **L6 (already shipped — verified, note was stale).** WhatsApp deep links and
+>   one-tap share are *already live*: `whatsAppShareUrl()`
+>   ([formatter.ts](src/lib/notifications/formatter.ts)) plus a
+>   `navigator.share` path in [ToastProvider.tsx](src/components/realtime/ToastProvider.tsx),
+>   fired from [LiveTicker.tsx](src/components/realtime/LiveTicker.tsx). The
+>   "formatter exists and is unused" note below is out of date. OG image
+>   generation (`@vercel/og`) is the only remaining L6 piece and needs the edge
+>   runtime — deferred as infrastructure.
+>
+> **Related, same session:** the Match Centre was cleaned of every metric Fenrix
+> cannot record (possession %, pass accuracy, big chances, O/D rebound split,
+> fast-break / second-chance points, volleyball total-attempts / reception
+> grade). Those untracked rows are now dropped and replaced by a single muted
+> "Advanced stats coming soon" placeholder ([StatComparison.tsx](src/components/matches/StatComparison.tsx))
+> — the inverse of the L1/L3 wishlist below, done honestly rather than faked.
+>
+> **Deferred — needs external services, new tables, or a migration (out of
+> scope for a code-only pass):**
+> - **L1** — xG needs a trained probability model + historical shot outcomes;
+>   progressive passes and duel win % are not recorded event types; per-90
+>   normalisation needs career minutes the `player_stats` view does not expose.
+> - **L3** — volleyball parity (side-out %, points/rotation, reception grading)
+>   needs rally context and 0–3 pass grades the console never captures (it
+>   records errors only).
+> - **L4** — awards engine needs new persisted tables (`match_awards`, honours)
+>   applied via the Supabase SQL Editor; "Golden Boot" already exists implicitly
+>   as the Leaders top-scorer board.
+> - **L5** — media layer needs object storage, an upload pipeline and external
+>   embeds. Pure infrastructure.
+> - **L7 / L8** — coach tooling and fan engagement (predictions, voting,
+>   fantasy) need new data models, authenticated user accounts and realtime
+>   channels.
+> - **L9** — promotion/relegation needs data-mutating season-rollover logic and
+>   schema; too risky for a pass with no DB access.
+> - **L10** — referee/official assignment needs schema.
+> - **L11** — multi-language is code-only but a cross-cutting i18n rewrite of
+>   every string across 253 files; deferred by scope, not capability.
+> - **L12** — commissioner app / hardened offline PWA is platform work.
+
 - **L1.** Advanced football metrics: xG (zone capture already exists for basketball — the same model works for football), progressive passes, duel win %, per-90 normalisation.
 - **L2.** Advanced basketball metrics: true shooting %, effective FG%, usage rate, plus/minus (the on-court-5 engine already tracks the substitution data needed), pace, offensive/defensive rating.
 - **L3.** Volleyball to parity: side-out %, points per rotation, reception grading, set distribution charts.
