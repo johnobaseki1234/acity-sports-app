@@ -161,28 +161,14 @@ function ValueCell({
   );
 }
 
-/**
- * A metric Fenrix does not record yet. Rendered as an explicit, muted note
- * rather than a pair of zeroes, so nobody reads an unmeasured stat as "0".
- */
-function UntrackedRow({ label, todo }: { label: string; todo?: string }) {
-  return (
-    <div className="flex w-full items-start justify-between gap-3 rounded-xl border border-dashed border-[color:var(--fenrix-line)] px-3 py-2">
-      <div className="min-w-0">
-        <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-600">{label}</div>
-        {todo && <p className="mt-0.5 text-[10px] leading-snug text-zinc-600">{todo}</p>}
-      </div>
-      <span className="shrink-0 rounded-lg bg-white/5 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-zinc-600">
-        Not tracked
-      </span>
-    </div>
-  );
+/** True only when both sides carry a real, recorded value. */
+function isTracked(row: TeamStatRow): row is TeamStatRow & { home: number; away: number } {
+  return row.home !== null && row.away !== null;
 }
 
 export function StatRowView({ row }: { row: TeamStatRow }) {
-  if (row.home === null || row.away === null) {
-    return <UntrackedRow label={row.label} todo={row.todo} />;
-  }
+  // Untracked metrics are filtered out before render; guard defensively.
+  if (!isTracked(row)) return null;
   return (
     <SplitStatBar
       label={row.label}
@@ -196,11 +182,58 @@ export function StatRowView({ row }: { row: TeamStatRow }) {
   );
 }
 
-/** Grouped comparison rows under a hairline-ruled section heading. */
+/**
+ * Stand-in for the metrics Fenrix cannot record from its event ledger yet
+ * (possession %, pass accuracy, expected goals, pace-derived numbers, …).
+ *
+ * We deliberately show ONE muted card rather than a list of "not tracked"
+ * rows: exposing every missing metric by name reads as a wall of gaps to a
+ * fan, while a single quiet placeholder signals "more is coming" without
+ * ever presenting an unmeasured stat as a real one.
+ */
+function AdvancedStatsPlaceholder() {
+  return (
+    <div className="flex w-full items-center gap-x-3 rounded-xl border border-dashed border-[color:var(--fenrix-line)] bg-white/[0.02] px-4 py-3">
+      <span
+        aria-hidden
+        className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/5 text-zinc-600"
+      >
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 19V5M4 15l4-4 4 4 8-8" />
+        </svg>
+      </span>
+      <div className="min-w-0">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+          Advanced stats coming soon
+        </div>
+        <p className="mt-0.5 text-[10px] leading-snug text-zinc-600">
+          Deeper metrics are on the way as Fenrix expands what the scorers capture.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Grouped comparison rows under a hairline-ruled section heading.
+ *
+ * Only rows Fenrix actually records are rendered — untracked metrics are
+ * dropped rather than shown as zeroes or "not tracked" notes, and any group
+ * left with no real rows disappears entirely. When something was hidden, a
+ * single muted placeholder stands in for all of it.
+ */
 export function StatGroupList({ groups }: { groups: TeamStatGroup[] }) {
+  const trackedGroups = groups
+    .map((group) => ({ ...group, rows: group.rows.filter(isTracked) }))
+    .filter((group) => group.rows.length > 0);
+
+  const totalRows = groups.reduce((n, g) => n + g.rows.length, 0);
+  const shownRows = trackedGroups.reduce((n, g) => n + g.rows.length, 0);
+  const hidSomething = shownRows < totalRows;
+
   return (
     <div className="flex w-full flex-col gap-y-6 md:gap-y-8">
-      {groups.map((group) => (
+      {trackedGroups.map((group) => (
         <Block key={group.title} title={group.title}>
           <div className="flex w-full flex-col gap-y-4">
             {group.rows.map((row) => (
@@ -209,6 +242,7 @@ export function StatGroupList({ groups }: { groups: TeamStatGroup[] }) {
           </div>
         </Block>
       ))}
+      {hidSomething && <AdvancedStatsPlaceholder />}
     </div>
   );
 }
