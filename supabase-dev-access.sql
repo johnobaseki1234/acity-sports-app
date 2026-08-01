@@ -1,3 +1,7 @@
+-- !! DEV ONLY — DO NOT RUN AGAINST PRODUCTION !!
+-- Opens write access for local testing. Production policies live in
+-- supabase/phase-f-auth-rls.sql + supabase/phase-bm-production-hardening.sql.
+
 -- ACity Sports App — Fix "permission denied for table …"
 -- Run this once in Supabase → SQL Editor
 --

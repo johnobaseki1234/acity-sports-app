@@ -1,3 +1,21 @@
+-- ============================================================
+-- !! DO NOT RUN THIS FILE AGAINST PRODUCTION !!
+--
+-- The dev-mode section at the bottom grants anon/authenticated blanket
+-- INSERT/UPDATE/DELETE and creates `using (true)` policies. `anon` is the key
+-- shipped in every visitor's browser bundle, so running this re-opens full
+-- public write access to every table — any visitor could delete matches or
+-- rewrite scores from DevTools.
+--
+-- The real production policy set is:
+--   supabase/phase-f-auth-rls.sql          (per-table admin/scorer policies)
+--   supabase/phase-bm-production-hardening.sql (revokes what this file grants)
+--
+-- Keep this file ONLY as the historical record of the original table shapes.
+-- If you need to bootstrap a fresh database, run the CREATE TABLE sections,
+-- then phase-f, then phase-bm — never the dev block below.
+-- ============================================================
+
 -- ACity Sports App — Supabase Schema
 -- Run this in the Supabase SQL Editor
 

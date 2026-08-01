@@ -1,9 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Loader2, ShieldCheck, Trash2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Loader2, ShieldCheck, Trash2, RefreshCw, Lock } from "lucide-react";
 import { previewCompetitionReset, resetCompetitionData } from "@/app/admin/reset/actions";
-import { RESET_CONFIRMATION_PHRASE, type ResetPreview } from "@/app/admin/reset/constants";
+import type { ResetPreview } from "@/app/admin/reset/constants";
+
+export type ResettableSeason = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  sportName: string;
+};
 
 const TABLE_LABELS: Record<string, string> = {
   match_events: "Match events (goals, points, assists, cards)",
@@ -25,19 +32,30 @@ const PRESERVED_LABELS: Record<string, string> = {
   transfers: "Transfer history",
 };
 
-/** Two-step destructive flow: dry-run preview first, exact phrase second. */
-export function ResetCompetitionPanel() {
+/**
+ * Three-step destructive flow: pick a season, dry-run preview, then type that
+ * season's own name. The confirmation is deliberately NOT a fixed phrase — a
+ * constant like "RESET COMPETITION DATA" becomes muscle memory and stops
+ * carrying any information about what is actually being destroyed.
+ */
+export function ResetCompetitionPanel({ seasons }: { seasons: ResettableSeason[] }) {
+  const [seasonId, setSeasonId] = useState("");
   const [preview, setPreview] = useState<ResetPreview | null>(null);
   const [phrase, setPhrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<Record<string, number> | null>(null);
+  const [done, setDone] = useState<{ deleted: Record<string, number>; seasonName: string } | null>(null);
+
+  function reset() {
+    setPreview(null);
+    setPhrase("");
+  }
 
   async function loadPreview() {
     setError(null);
     setDone(null);
     setBusy(true);
-    const res = await previewCompetitionReset();
+    const res = await previewCompetitionReset(seasonId);
     setBusy(false);
     if (!res.ok) return setError(res.error);
     setPreview(res.data);
@@ -46,15 +64,14 @@ export function ResetCompetitionPanel() {
   async function execute() {
     setError(null);
     setBusy(true);
-    const res = await resetCompetitionData(phrase);
+    const res = await resetCompetitionData(seasonId, phrase);
     setBusy(false);
     if (!res.ok) return setError(res.error);
-    setDone(res.data.deleted);
-    setPreview(null);
-    setPhrase("");
+    setDone({ deleted: res.data.deleted, seasonName: res.data.scope[0]?.name ?? "" });
+    reset();
   }
 
-  const armed = phrase.trim() === RESET_CONFIRMATION_PHRASE;
+  const armed = !!preview && phrase.trim() === preview.confirmationPhrase.trim();
 
   return (
     <div className="rounded-2xl border border-fenrix-crimson/30 bg-fenrix-crimson/[0.04] p-5 space-y-4">
@@ -63,10 +80,11 @@ export function ResetCompetitionPanel() {
           <AlertTriangle className="h-5 w-5" />
         </span>
         <div>
-          <h2 className="text-base font-black text-zinc-900 dark:text-white">Reset Competition Data</h2>
+          <h2 className="text-base font-black text-zinc-900 dark:text-white">Reset one competition</h2>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-            Clears every fixture, result, event, bracket and statistic so you can run a fresh season.
-            Teams, players, rosters and coaches are kept.
+            Clears every fixture, result, event, bracket and statistic belonging to the season you
+            choose — and its cup / super-cup stages. Teams, players, rosters, coaches and every
+            other competition are kept.
           </p>
         </div>
       </div>
@@ -74,9 +92,9 @@ export function ResetCompetitionPanel() {
       {done && (
         <div className="rounded-xl border border-green-500/30 bg-green-500/10 p-3 space-y-1">
           <p className="text-sm font-bold text-green-500 inline-flex items-center gap-1.5">
-            <ShieldCheck className="h-4 w-4" /> Competition data reset
+            <ShieldCheck className="h-4 w-4" /> {done.seasonName} reset
           </p>
-          {Object.entries(done).map(([t, n]) => (
+          {Object.entries(done.deleted).map(([t, n]) => (
             <p key={t} className="text-xs text-zinc-400 tabular-nums">
               {TABLE_LABELS[t] ?? t}: {n} removed
             </p>
@@ -90,17 +108,53 @@ export function ResetCompetitionPanel() {
         </div>
       )}
 
+      <div>
+        <label htmlFor="reset-season" className="block text-xs font-bold text-zinc-400 mb-1.5">
+          Which competition?
+        </label>
+        <select
+          id="reset-season"
+          className="input"
+          value={seasonId}
+          onChange={(e) => {
+            setSeasonId(e.target.value);
+            reset();
+          }}
+        >
+          <option value="">Select a season…</option>
+          {seasons.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+              {s.sportName ? ` · ${s.sportName}` : ""}
+              {s.isActive ? " · active" : ""}
+            </option>
+          ))}
+        </select>
+      </div>
+
       {!preview ? (
         <button
           onClick={loadPreview}
-          disabled={busy}
-          className="inline-flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 text-sm font-bold text-zinc-200 hover:bg-white/10 transition disabled:opacity-50"
+          disabled={busy || !seasonId}
+          className="inline-flex items-center gap-2 rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 text-sm font-bold text-zinc-200 hover:bg-white/10 transition disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           Preview what would be deleted
         </button>
       ) : (
         <div className="space-y-4">
+          <div className="rounded-xl border border-fenrix-crimson/25 bg-black/20 p-3">
+            <p className="text-[10px] font-black uppercase tracking-wider text-fenrix-crimson mb-1.5">
+              In scope
+            </p>
+            {preview.scope.map((s) => (
+              <p key={s.id} className="text-xs text-zinc-300">
+                {s.name}
+                {s.isChild && <span className="text-zinc-500"> · stage of the above</span>}
+              </p>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl border border-fenrix-crimson/25 bg-black/20 p-3">
               <p className="text-[10px] font-black uppercase tracking-wider text-fenrix-crimson mb-1.5">
@@ -124,15 +178,22 @@ export function ResetCompetitionPanel() {
             </div>
           </div>
 
+          <p className="inline-flex items-center gap-1.5 rounded-lg border border-fenrix-volt/25 bg-fenrix-volt/[0.06] px-3 py-2 text-xs font-bold text-fenrix-volt">
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            {preview.untouchedMatchesElsewhere} fixture
+            {preview.untouchedMatchesElsewhere === 1 ? "" : "s"} in other competitions will not be touched.
+          </p>
+
           <div>
-            <label className="block text-xs font-bold text-zinc-400 mb-1.5">
-              Type <span className="font-black text-fenrix-crimson">{RESET_CONFIRMATION_PHRASE}</span> to continue
+            <label htmlFor="reset-phrase" className="block text-xs font-bold text-zinc-400 mb-1.5">
+              Type <span className="font-black text-fenrix-crimson">{preview.confirmationPhrase}</span> to continue
             </label>
             <input
+              id="reset-phrase"
               className="input"
               value={phrase}
               onChange={(e) => setPhrase(e.target.value)}
-              placeholder={RESET_CONFIRMATION_PHRASE}
+              placeholder={preview.confirmationPhrase}
               autoComplete="off"
             />
           </div>
@@ -144,10 +205,10 @@ export function ResetCompetitionPanel() {
               className="inline-flex items-center gap-2 rounded-xl bg-fenrix-crimson px-4 py-2.5 text-sm font-black text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-              Permanently delete competition data
+              Permanently delete {preview.confirmationPhrase} data
             </button>
             <button
-              onClick={() => { setPreview(null); setPhrase(""); }}
+              onClick={reset}
               className="rounded-xl bg-white/5 border border-white/10 px-4 py-2.5 text-sm font-bold text-zinc-300 hover:bg-white/10 transition"
             >
               Cancel

@@ -1,7 +1,7 @@
 import type { LucideProps } from "lucide-react";
 import { Volleyball, Trophy } from "lucide-react";
 
-function FootballIcon({ className, strokeWidth = 2, size, ...props }: LucideProps) {
+function FootballIcon({ className, strokeWidth = 2, size, ..._props }: LucideProps) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -30,7 +30,7 @@ function FootballIcon({ className, strokeWidth = 2, size, ...props }: LucideProp
   );
 }
 
-function BasketballIcon({ className, strokeWidth = 2, size, ...props }: LucideProps) {
+function BasketballIcon({ className, strokeWidth = 2, size, ..._props }: LucideProps) {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"

@@ -1,6 +1,6 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 import { revalidatePath } from "next/cache";
 
 export type ImportRow = {
@@ -43,7 +43,9 @@ export async function runBulkImport(rows: ImportRow[], seasonId: string): Promis
   if (rows.length === 0) return { ok: false, error: "No rows to import." };
   if (rows.length > 500) return { ok: false, error: "Max 500 rows per import." };
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
 
   const { data: season, error: seasonError } = await supabase
     .from("seasons")
@@ -164,6 +166,7 @@ export async function runBulkImport(rows: ImportRow[], seasonId: string): Promis
     }
   }
 
+  await auditLog(admin.ctx.userId, "roster.import", { type: "season", id: seasonId, label: season.name }, { teams_created: teamsCreated.length, players_created: playersCreated });
   revalidatePath("/", "layout");
   return { ok: true, results, teamsCreated, playersCreated };
 }

@@ -32,6 +32,23 @@
   body {
     @apply bg-fenrix-charcoal text-zinc-100 font-sans;
   }
+
+  /* ── Keyboard focus visibility (a11y) ──────────────────────────────────
+     There was exactly one focus style in the whole app, so a keyboard user
+     could not see where they were. This gives every natively-focusable
+     control (button, a, input, select, textarea, [tabindex]) a single, high-
+     contrast volt ring — but ONLY on keyboard focus (:focus-visible), so a
+     mouse press never shows it. Volt on charcoal is ~17:1, comfortably above
+     the WCAG non-text-contrast bar. */
+  :focus-visible {
+    outline: 2px solid var(--fenrix-volt);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  /* Components that draw their own focus ring opt out of the global one. */
+  .focus-ring-none:focus-visible {
+    outline: none;
+  }
 }
 
 @layer components {
@@ -184,9 +201,10 @@
   /* ── Typography ───────────────────────────────────────────── */
   /* Header / status label. Bold uppercase tracking — the Fenrix voice. */
   .fx-label     { @apply text-xs font-bold uppercase tracking-wider text-zinc-300; }
-  .fx-label-sm  { @apply text-[10px] font-bold uppercase tracking-wider text-zinc-500; }
-  /* Muted secondary metadata. */
-  .fx-meta      { @apply text-xs font-medium text-zinc-500; }
+  .fx-label-sm  { @apply text-[10px] font-bold uppercase tracking-wider text-zinc-400; }
+  /* Muted secondary metadata. zinc-400 (not 500) so this small text clears
+     WCAG AA on the charcoal background — zinc-500 sat at ~4.0:1, just under. */
+  .fx-meta      { @apply text-xs font-medium text-zinc-400; }
   /* Badge / tag. */
   .fx-badge {
     @apply inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5;
@@ -273,5 +291,21 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton::after, .live-glow { animation: none; }
+  /* Honour the OS "reduce motion" setting across the whole app, not just two
+     classes. Anything that loops (pulsing live dots, spinners, shimmer,
+     glow) or slides/fades in is reduced to a single frame. Vestibular-
+     sensitive users get a still, legible UI; everyone else is unaffected.
+     `!important` is deliberate — it has to beat utility-class animations. */
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .skeleton::after,
+  .live-glow {
+    animation: none !important;
+  }
 }

@@ -8,7 +8,7 @@ import type { Match } from "@/lib/supabase/types";
 
 type Props = { initialLive: Match[]; sportSlug?: string };
 
-export function LiveScoreboard({ initialLive, sportSlug }: Props) {
+export function LiveScoreboard({ initialLive, sportSlug: _sportSlug }: Props) {
   const supabase = createClient();
   const [liveMatches, setLiveMatches] = useState(initialLive);
 

@@ -1,13 +1,18 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPushToUsers } from "@/lib/notifications/push";
+import { authorizeMatchWriter } from "@/lib/auth/matchAccess";
 
 /** Notifies fans following either team when their match goes live. Called
  * fire-and-forget from ScorerConsole.startMatch() — failures here should
- * never block the scorer from running the match. */
+ * never block the scorer from running the match.
+ *
+ * Gated: this route pushes copy, under Fenrix's name, to every fan following
+ * either team. Only the device actually scoring the match may trigger it. */
 export async function POST(request: Request) {
-  const { matchId } = await request.json();
-  if (!matchId) return NextResponse.json({ error: "matchId required" }, { status: 400 });
+  const { matchId, scorerToken } = await request.json();
+  const access = await authorizeMatchWriter(matchId, scorerToken);
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
   const supabase = createAdminClient();
   const { data: match } = await supabase

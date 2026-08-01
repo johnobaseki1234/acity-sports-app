@@ -1,21 +1,25 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 
 export async function deleteContent(id: string): Promise<{ error?: string }> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("site_content").delete().eq("id", id);
+  const admin = await checkAdmin();
+  if (!admin.ok) return { error: admin.error };
+  const { error } = await admin.ctx.supabase.from("site_content").delete().eq("id", id);
   if (error) return { error: error.message };
+  await auditLog(admin.ctx.userId, "content.delete", { type: "site_content", id });
   revalidatePath("/admin/content");
   revalidatePath("/");
   return {};
 }
 
 export async function toggleContentActive(id: string, next: boolean): Promise<{ error?: string }> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("site_content").update({ is_active: next }).eq("id", id);
+  const admin = await checkAdmin();
+  if (!admin.ok) return { error: admin.error };
+  const { error } = await admin.ctx.supabase.from("site_content").update({ is_active: next }).eq("id", id);
   if (error) return { error: error.message };
+  await auditLog(admin.ctx.userId, next ? "content.activate" : "content.deactivate", { type: "site_content", id });
   revalidatePath("/admin/content");
   revalidatePath("/");
   return {};
@@ -36,11 +40,12 @@ export async function updateSiteSettings(input: {
     if (target <= Date.now()) return { error: "The countdown target is in the past — pick a future moment." };
   }
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { error: admin.error };
   // select() after update so a save that matched no rows (e.g. an expired
   // session failing the admin RLS check — which is NOT an error to Postgres)
   // is surfaced instead of silently pretending it worked.
-  const { data, error } = await supabase
+  const { data, error } = await admin.ctx.supabase
     .from("site_settings")
     .update({
       is_countdown_active: input.is_countdown_active,
@@ -58,6 +63,7 @@ export async function updateSiteSettings(input: {
     return { error: "The save didn't reach the database — your admin session may have expired. Reload the page and sign in again." };
   }
 
+  await auditLog(admin.ctx.userId, "site_settings.update", { type: "site_settings", id: "1" });
   revalidatePath("/admin/content");
   revalidatePath("/");
   return {};

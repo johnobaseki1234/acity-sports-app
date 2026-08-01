@@ -2,7 +2,6 @@ import { createClient } from "../../../lib/supabase/server";
 import { notFound } from "next/navigation";
 import { Trophy, Award, Activity } from "lucide-react";
 import { PlayerStatsTabs, type SportStatBlock, type StatLine } from "./PlayerStatsTabs";
-import { humanizeEventType } from "../../../lib/utils/humanizeEventType";
 import FollowButton from "../../../components/ui/FollowButton";
 import { BackButton } from "../../../components/ui/BackButton";
 import {
@@ -11,6 +10,10 @@ import {
   rankLabel,
   type BasketballAverages,
 } from "../../../lib/stats/leagueRanks";
+import { computeVolleyballPlayerStats, fmtHittingPct } from "../../../lib/volleyball/stats";
+import { fetchInChunks } from "../../../lib/supabase/batch";
+import { buildPlayerMatchLog } from "../../../lib/stats/playerMatchLog";
+import type { MatchEvent } from "../../../lib/supabase/types";
 
 interface PlayerPageProps {
   params: Promise<{ id: string }>;
@@ -25,6 +28,12 @@ type RawEvent = {
   details: Record<string, unknown> | null;
   match?: {
     id: string;
+    scheduled_at?: string | null;
+    status?: string | null;
+    home_team_id?: string | null;
+    away_team_id?: string | null;
+    home_score?: number | null;
+    away_score?: number | null;
     home_team?: { short_name: string | null } | null;
     away_team?: { short_name: string | null } | null;
   } | null;
@@ -34,22 +43,30 @@ function one<T>(value: T | T[] | null | undefined): T | undefined {
   return Array.isArray(value) ? value[0] : value ?? undefined;
 }
 
-/** Volleyball keeps its event-derived tallies; basketball/football lines come from the league stat views. */
-function aggregateVolleyball(events: RawEvent[]): StatLine[] {
-  let kills = 0, aces = 0, blocks = 0, points = 0;
-  for (const e of events) {
-    switch (e.event_type) {
-      case "kill": kills++; points++; break;
-      case "ace": aces++; points++; break;
-      case "block": blocks++; points++; break; // combined tally
-      case "point": points++; break;
-    }
-  }
+/**
+ * Volleyball keeps its event-derived tallies (the league stat views carry no
+ * volleyball columns yet); basketball/football lines come from those views.
+ *
+ * Uses the same `computeVolleyballPlayerStats` engine the box score and MVP
+ * ranking read, rather than a second hand-rolled tally that counted only four
+ * of the fourteen recorded event types — a libero's entire contribution used
+ * to render as four zeroes.
+ */
+function aggregateVolleyball(playerId: string, events: RawEvent[]): StatLine[] {
+  // These rows were already fetched with `.eq("player_id", …)`, so the column
+  // isn't in EVENT_SELECT — but the shared engine filters on it, so stamp it
+  // back on rather than letting every event silently fail that check.
+  const owned = events.map((e) => ({ ...e, player_id: playerId })) as unknown as MatchEvent[];
+  const s = computeVolleyballPlayerStats(playerId, owned);
   return [
-    { label: "Points", value: points },
-    { label: "Kills", value: kills },
-    { label: "Aces", value: aces },
-    { label: "Blocks", value: blocks },
+    { label: "Points", value: s.points },
+    { label: "Kills", value: s.kills },
+    { label: "Aces", value: s.aces },
+    { label: "Blocks", value: s.blocks },
+    { label: "Block Assists", value: s.blockAssists },
+    { label: "Digs", value: s.digs },
+    { label: "Set Assists", value: s.assists },
+    { label: "HIT%", value: fmtHittingPct(s.hittingPct), sub: `${s.kills}K / ${s.attackErrors}E` },
   ];
 }
 
@@ -98,7 +115,7 @@ function footballStatLines(row: Record<string, unknown> | undefined): StatLine[]
 const EVENT_SELECT = `
   id, event_type, match_minute, created_at, details,
   match:matches(
-    id,
+    id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score,
     home_team:teams!matches_home_team_id_fkey(short_name),
     away_team:teams!matches_away_team_id_fkey(short_name)
   )
@@ -145,18 +162,55 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
     if (linked && linked.length > 0) records = linked;
   }
 
-  // League stat views — the same source the League Leaders boards read from,
-  // so profile numbers and leaderboards can never disagree.
-  const [{ data: statRows }, { data: countRows }] = await Promise.all([
-    supabase.from("player_stats").select("*"),
-    supabase.from("player_game_counts").select("player_id, games_played"),
-  ]);
-  const allStats = (statRows ?? []) as Record<string, unknown>[];
-  const gameCounts = new Map<string, number>(
-    (countRows ?? []).map((c) => [c.player_id as string, (c.games_played as number) ?? 0])
+  // ── Stat sourcing ──────────────────────────────────────────────────────────
+  // This page used to fetch `player_stats.select("*")` — every career row for
+  // every player in the network — on every profile view, purely to rank ONE
+  // player. That is unbounded work per page view, and past PostgREST's 1,000
+  // row ceiling it silently truncates, which makes ranks quietly wrong rather
+  // than visibly broken.
+  //
+  // Two changes: fetch only the columns the ranking needs, and bound the pool
+  // to the leagues this player actually competes in. The second is also the
+  // more correct definition — "3rd in the league" should mean this player's
+  // league, not every basketball player Fenrix has ever stored.
+  const teamIds = [...new Set(records.map((r) => r.team_id as string))];
+
+  const { data: seasonRows } = await supabase
+    .from("season_teams")
+    .select("season_id")
+    .in("team_id", teamIds);
+  const seasonIds = [...new Set((seasonRows ?? []).map((r) => r.season_id as string))];
+
+  const { data: peerRows } = seasonIds.length
+    ? await supabase.from("season_teams").select("team_id").in("season_id", seasonIds)
+    : { data: [] as { team_id: string }[] };
+  const peerTeamIds = [...new Set([...(peerRows ?? []).map((r) => r.team_id as string), ...teamIds])];
+
+  const STAT_COLUMNS =
+    "player_id, sport_slug, team_id, goals, assists, saves, clean_sheets, " +
+    "two_pointers_made, two_pointers_attempted, three_pointers_made, three_pointers_attempted, " +
+    "free_throws_made, free_throws_attempted, rebounds, steals, blocks";
+
+  const { data: statRows } = await supabase
+    .from("player_stats")
+    .select(STAT_COLUMNS)
+    .in("team_id", peerTeamIds);
+  const allStats = (statRows ?? []) as unknown as Record<string, unknown>[];
+
+  // Chunked: a whole league's roster in a single `.in()` builds a URL several
+  // kilobytes long, which proxies reject.
+  const peerPlayerIds = allStats.map((r) => String(r.player_id));
+  const countRows = await fetchInChunks<{ player_id: string; games_played: number }>(
+    peerPlayerIds,
+    (batch) =>
+      supabase.from("player_game_counts").select("player_id, games_played").in("player_id", batch)
   );
 
-  // League-wide basketball average pool — the ranking universe.
+  const gameCounts = new Map<string, number>(
+    countRows.map((c) => [c.player_id, c.games_played ?? 0])
+  );
+
+  // Basketball ranking universe: everyone rostered in the same competitions.
   const basketballPool = allStats
     .filter((r) => r.sport_slug === "basketball")
     .map((r) => computeBasketballAverages(r, gameCounts.get(String(r.player_id)) ?? 0))
@@ -171,6 +225,10 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
       .from("match_events")
       .select(EVENT_SELECT)
       .eq("player_id", rec.id)
+      // Voided rows never count: they drive the volleyball stat lines, the
+      // season shot map and the recent-form list, all of which would otherwise
+      // keep showing plays the scorer has already struck off.
+      .is("voided_at", null)
       .order("created_at", { ascending: false });
 
     const rawEvents = (events ?? []) as unknown as RawEvent[];
@@ -185,7 +243,7 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
     } else if (sport.slug === "football") {
       stats = footballStatLines(viewRow);
     } else {
-      stats = aggregateVolleyball(rawEvents);
+      stats = aggregateVolleyball(rec.id, rawEvents);
     }
 
     blocks.push({
@@ -195,19 +253,20 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
       teamName: rec.team?.name ?? "",
       playerId: rec.id,
       stats,
+      // Matches this player featured in — the number they actually cite.
+      appearances: gameCounts.get(rec.id) ?? 0,
       // Season-long zone telemetry for the shot map (all this player's shots).
       zoneEvents: rawEvents.map((e) => ({
         player_id: rec.id,
         event_type: e.event_type,
         details: e.details,
       })),
-      // Recent form strictly capped at the last 10 ledger entries.
-      events: rawEvents.slice(0, 10).map((e) => ({
-        id: e.id,
-        label: humanizeEventType(e.event_type),
-        minute: e.match_minute,
-        matchup: `${e.match?.home_team?.short_name ?? "?"} vs ${e.match?.away_team?.short_name ?? "?"}`,
-      })),
+      // Per-match performance log — one row per game, with opponent, date,
+      // result and this player's contribution. Replaces the flat event list.
+      matchLog: buildPlayerMatchLog(
+        rawEvents as unknown as Parameters<typeof buildPlayerMatchLog>[0],
+        rec.team_id
+      ).slice(0, 15),
     });
   }
 

@@ -240,7 +240,7 @@ export function BracketSeedingPanel({ seasons, teamsBySeason, standingsBySeason,
           </div>
           {isStandalone && (
             <p className="text-xs text-zinc-400 mb-2.5">
-              Standalone tournament — pulling from every active team across all schools, not one league's roster.
+              Standalone tournament — pulling from every active team across all schools, not one league&apos;s roster.
             </p>
           )}
           {roster.length === 0 ? (

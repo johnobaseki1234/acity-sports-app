@@ -20,7 +20,7 @@ export default function PlayerError({
       </div>
       <h2 className="text-2xl font-bold text-gray-800 mb-2">Failed to Load Player</h2>
       <p className="text-gray-500 text-sm mb-6">
-        An error occurred while compiling this player's season logs and bio details.
+        An error occurred while compiling this player&apos;s season logs and bio details.
       </p>
       <button
         onClick={() => reset()}

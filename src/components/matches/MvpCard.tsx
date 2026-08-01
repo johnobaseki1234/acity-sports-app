@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { Trophy, Star, Shield, Zap } from "lucide-react";
+import { Trophy, Star } from "lucide-react";
 
 type Props = {
   matchId: string;
@@ -42,7 +42,11 @@ export default function MvpCard({ matchId, sportSlug }: Props) {
             team:teams(name, slug)
           )
         `)
-        .eq("match_id", matchId);
+        .eq("match_id", matchId)
+        // Voided rows are struck from the ledger and must never reach an
+        // aggregate. Without this, a scorer correcting a mis-attributed goal
+        // still leaves the wrong player publicly crowned Man of the Match.
+        .is("voided_at", null);
 
       if (error || !events || events.length === 0) {
         setLoading(false);

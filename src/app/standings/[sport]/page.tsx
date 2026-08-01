@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { computeStandings } from "@/lib/utils/standings";
+import { computeStandings, tiebreakersFor, describeTiebreakers } from "@/lib/utils/standings";
 import { enrichBasketballStandings, type BasketballRow } from "@/lib/utils/basketballStandings";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { LeagueTags } from "@/components/home/LeagueTags";
@@ -155,7 +155,14 @@ export default async function StandingsPage({
     teams,
     matches: (matches ?? []) as Match[],
     season: season as Season,
+    sportSlug,
   });
+  // Surfaced in the legend so the ordering rule is auditable rather than
+  // implicit — a sports director has to be able to explain a tie.
+  const tiebreakers = tiebreakersFor(
+    (season as Season | null)?.standings_config as { tiebreakers?: unknown } | null,
+    sportSlug
+  );
   // Where this particular competition cuts its table (AFA: top 2 straight to
   // the Champions League, 3rd–6th into play-offs; everyone else: top 4).
   const zones = zonesFor(
@@ -320,6 +327,11 @@ export default async function StandingsPage({
               <span className="h-2 w-2 rounded-sm bg-fenrix-crimson" /> Loss form
             </span>
           )}
+          {/* The ordering rule, stated openly. A league office needs to be able
+              to point at how a tie was resolved, not take the table on faith. */}
+          <span className="inline-flex items-center gap-1.5 normal-case tracking-normal text-zinc-500">
+            Ranked by: {describeTiebreakers(tiebreakers)}
+          </span>
         </div>
         {table.length === 0 && (
           <EmptyState sport={sport as Sport} message="No teams have been added to this season" />
@@ -480,8 +492,6 @@ function TeamCell({ team, emphasis }: { team?: Team; emphasis?: boolean }) {
     </Link>
   );
 }
-
-type StandingRow = ReturnType<typeof computeStandings>[number];
 
 /** Basketball post-season: best-of-N series bracket with live series records. */
 function BasketballSeriesSection({ series, seasonId }: { series: PlayoffSeries[]; seasonId: string }) {

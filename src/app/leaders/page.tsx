@@ -18,6 +18,7 @@ import {
   type LineupStarter,
 } from "@/lib/stats/competitionStats";
 import { competitionLabel, competitionOrder } from "@/lib/competitions/labels";
+import { fetchInChunks } from "@/lib/supabase/batch";
 import type { Season } from "@/lib/supabase/types";
 
 type StatRow = Record<string, any>;
@@ -89,14 +90,50 @@ function LeagueLeadersContent() {
   }, [supabase]);
 
   useEffect(() => {
+    /**
+     * Two phases, deliberately not one Promise.all.
+     *
+     * This page previously fetched `player_stats`, `player_game_counts`, every
+     * `season_teams` row, every player photo and every team — all unpaginated,
+     * all in the browser — and then threw most of it away client-side by
+     * filtering to `scopedTeamIds`. Past PostgREST's 1,000-row ceiling that
+     * truncates silently, so leaderboards start losing entries with no error.
+     *
+     * Phase 1 resolves which teams are actually in scope (the active,
+     * non-tournament seasons). Phase 2 fetches only rows belonging to those
+     * teams. The visible result is identical; the payload is bounded by the
+     * size of the live competitions rather than by all history.
+     */
     async function fetchAll() {
-      const [{ data: stats }, { data: counts }, { data: seasonRows }, { data: seasonTeamRows }, { data: photoRows }, { data: teamRows }] = await Promise.all([
-        supabase.from("player_stats").select("*"),
-        supabase.from("player_game_counts").select("player_id, games_played"),
+      const [{ data: seasonRows }, { data: seasonTeamRows }] = await Promise.all([
         supabase.from("seasons").select("*, sport:sports(*)").eq("is_active", true),
         supabase.from("season_teams").select("season_id, team_id"),
-        supabase.from("players").select("id, photo_url").not("photo_url", "is", null),
-        supabase.from("teams").select("id, slug"),
+      ]);
+
+      // Standalone tournaments don't get a league filter chip here either.
+      const liveSeasons = ((seasonRows ?? []) as Season[]).filter(isSeasonLive).filter((s) => !s.is_tournament);
+      setSeasons(liveSeasons);
+      setSeasonTeams(seasonTeamRows ?? []);
+
+      const liveSeasonIds = new Set(liveSeasons.map((s) => s.id));
+      const inScopeTeamIds = [
+        ...new Set((seasonTeamRows ?? []).filter((st) => liveSeasonIds.has(st.season_id)).map((st) => st.team_id)),
+      ];
+
+      if (inScopeTeamIds.length === 0) {
+        setStatsData([]);
+        setLoading(false);
+        return;
+      }
+
+      const [{ data: stats }, { data: photoRows }, { data: teamRows }] = await Promise.all([
+        supabase.from("player_stats").select("*").in("team_id", inScopeTeamIds),
+        supabase
+          .from("players")
+          .select("id, photo_url")
+          .in("team_id", inScopeTeamIds)
+          .not("photo_url", "is", null),
+        supabase.from("teams").select("id, slug").in("id", inScopeTeamIds),
       ]);
 
       if (stats) setStatsData(stats);
@@ -106,12 +143,18 @@ function LeagueLeadersContent() {
       if (teamRows) {
         setTeamSlugMap(Object.fromEntries(teamRows.map((t) => [t.id, t.slug as string])));
       }
-      if (counts) {
-        setGameCounts(Object.fromEntries(counts.map((c) => [c.player_id, c.games_played])));
-      }
-      // Standalone tournaments don't get a league filter chip here either.
-      if (seasonRows) setSeasons((seasonRows as Season[]).filter(isSeasonLive).filter((s) => !s.is_tournament));
-      if (seasonTeamRows) setSeasonTeams(seasonTeamRows);
+
+      // Game counts only for the players whose boards can actually render.
+      // Chunked: a whole league's roster in one `.in()` builds a multi-kilobyte
+      // URL that proxies will reject.
+      const playerIds = (stats ?? []).map((s) => s.player_id as string);
+      const counts = await fetchInChunks<{ player_id: string; games_played: number }>(
+        playerIds,
+        (batch) =>
+          supabase.from("player_game_counts").select("player_id, games_played").in("player_id", batch)
+      );
+      setGameCounts(Object.fromEntries(counts.map((c) => [c.player_id, c.games_played])));
+
       setLoading(false);
     }
     fetchAll();
@@ -187,7 +230,13 @@ function LeagueLeadersContent() {
       const { data: matchRows } = await supabase
         .from("matches")
         .select("id")
-        .in("season_id", seasonIds);
+        .in("season_id", seasonIds)
+        // Only finished matches count — same rule as the player_stats view.
+        // Without this, a LIVE match's in-progress events leaked onto the
+        // competition leaderboards while the career view ignored them, so the
+        // two surfaces disagreed for the duration of every live game.
+        .eq("status", "finished")
+        .neq("match_type", "friendly");
       const matchIds = new Set((matchRows ?? []).map((m) => m.id as string));
       if (matchIds.size === 0) {
         if (!cancelled) {
@@ -241,6 +290,20 @@ function LeagueLeadersContent() {
 
   const footballLeaders = statsData.filter((s) => s.sport_slug === "football" && (!scopedTeamIds || scopedTeamIds.has(s.team_id)));
   const basketballLeaders = statsData.filter((s) => s.sport_slug === "basketball" && (!scopedTeamIds || scopedTeamIds.has(s.team_id)));
+  // Volleyball columns land with phase-bl; until that migration is applied
+  // every vb_* field reads 0 and the board renders its empty state — the same
+  // forward-compatible pattern `interceptions` used through phase-bi.
+  const volleyballLeaders = statsData
+    .filter((s) => s.sport_slug === "volleyball" && (!scopedTeamIds || scopedTeamIds.has(s.team_id)))
+    .map((p): StatRow => ({
+      ...p,
+      vb_points: p.vb_points ?? 0,
+      vb_kills: p.vb_kills ?? 0,
+      vb_aces: p.vb_aces ?? 0,
+      vb_blocks: p.vb_blocks ?? 0,
+      vb_digs: p.vb_digs ?? 0,
+      vb_set_assists: p.vb_set_assists ?? 0,
+    }));
 
   const basketballAverages = useMemo(
     () =>
@@ -307,6 +370,7 @@ function LeagueLeadersContent() {
 
   const showBasketball = activeSeason?.sport?.slug === "basketball";
   const showFootball = activeSeason?.sport?.slug === "football";
+  const showVolleyball = activeSeason?.sport?.slug === "volleyball";
   const leagueLabel = activeSeason ? leagueTagLabel(activeSeason) : null;
 
   return (
@@ -433,6 +497,33 @@ function LeagueLeadersContent() {
               </div>
             )}
 
+            {showVolleyball && (
+              <div className="animate-in fade-in duration-200">
+                <div className="flex items-center gap-2 mb-6 border-l-4 border-fenrix-volt pl-3">
+                  <SportIcon slug="volleyball" className="h-5 w-5 text-fenrix-volt" />
+                  <h2 className="text-xl font-bold tracking-wide uppercase text-white">{leagueLabel} Season Totals</h2>
+                </div>
+                {volleyballLeaders.filter((p) => (p.vb_points ?? 0) > 0 || (p.vb_digs ?? 0) > 0).length === 0 ? (
+                  <p className="text-zinc-500 text-sm">No volleyball stats yet.</p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    <LeaderCard title="Points" icon={<Star className="h-4 w-4 text-fenrix-volt" />}
+                      items={getTopLeaders(volleyballLeaders, "vb_points")} renderStat={(i) => `${i.vb_points} PTS`} footnote="*Kills + aces + blocks" photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                    <LeaderCard title="Kills" icon={<Zap className="h-4 w-4 text-fenrix-volt" />}
+                      items={getTopLeaders(volleyballLeaders, "vb_kills")} renderStat={(i) => `${i.vb_kills} K`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                    <LeaderCard title="Aces" icon={<Target className="h-4 w-4 text-fenrix-volt" />}
+                      items={getTopLeaders(volleyballLeaders, "vb_aces")} renderStat={(i) => `${i.vb_aces} ACE`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                    <LeaderCard title="Blocks" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
+                      items={getTopLeaders(volleyballLeaders, "vb_blocks")} renderStat={(i) => `${i.vb_blocks} BLK`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                    <LeaderCard title="Digs" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
+                      items={getTopLeaders(volleyballLeaders, "vb_digs")} renderStat={(i) => `${i.vb_digs} DIG`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                    <LeaderCard title="Set Assists" icon={<Sparkles className="h-4 w-4 text-fenrix-volt" />}
+                      items={getTopLeaders(volleyballLeaders, "vb_set_assists")} renderStat={(i) => `${i.vb_set_assists} AST`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                  </div>
+                )}
+              </div>
+            )}
+
             {showBasketball && (
               <div className="space-y-8 animate-in fade-in duration-200">
                 <div className="flex items-center gap-2 mb-2 border-l-4 border-fenrix-volt pl-3">
@@ -499,7 +590,7 @@ function PlayerAvatar({ photoUrl, jerseyNumber, size = "h-8 w-8" }: { photoUrl?:
 
 function PerGameSection({
   label,
-  sportSlug,
+  sportSlug: _sportSlug,
   rows,
   columns,
   sortKey,

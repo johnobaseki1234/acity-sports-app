@@ -2,6 +2,7 @@
 
 import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { uploadImage } from "@/lib/storage/uploadImage";
 import { SportIcon } from "@/components/ui/SportIcon";
@@ -231,7 +232,7 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
               <p className="font-semibold text-zinc-300">Which team?</p>
             </div>
             {teamsForSport.length === 0 ? (
-              <p className="text-gray-400 text-sm">No teams added for this sport yet. <a href="/admin/teams/new" className="text-fenrix-volt underline">Add a team first.</a></p>
+              <p className="text-gray-400 text-sm">No teams added for this sport yet. <Link href="/admin/teams/new" className="text-fenrix-volt underline">Add a team first.</Link></p>
             ) : (
               teamsForSport.map((t) => (
                 <button

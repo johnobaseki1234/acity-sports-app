@@ -1,13 +1,14 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import type { Season } from "@/lib/supabase/types";
+import { requireAdmin, checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 
 /** Manually closes out a season early — the same effect end_date has automatically once it passes. */
 export async function endSeason(seasonId: string): Promise<void> {
-  const supabase = await createClient();
+  const { userId, supabase } = await requireAdmin();
   await supabase.from("seasons").update({ is_active: false }).eq("id", seasonId);
+  await auditLog(userId, "season.end", { type: "season", id: seasonId });
   revalidatePath("/admin/seasons");
   revalidatePath("/leagues");
 }
@@ -52,7 +53,9 @@ export async function startNextSeason(input: {
     return { ok: false, error: "Set valid start and end dates." };
   }
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { data: sourceRow } = await supabase.from("seasons").select("*").eq("id", input.seasonId).single();
   const old = sourceRow as Season | null;
   if (!old) return { ok: false, error: "Season not found." };
@@ -130,6 +133,7 @@ export async function startNextSeason(input: {
       .in("id", children.map((c) => c.id));
   }
 
+  await auditLog(admin.ctx.userId, "season.rollover", { type: "season", id: newId, label: name }, { from_season: input.seasonId });
   revalidatePath("/admin/seasons", "layout");
   revalidatePath("/leagues");
   return { ok: true, newSeasonId: newId };

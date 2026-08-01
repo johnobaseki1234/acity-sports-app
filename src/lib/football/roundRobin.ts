@@ -41,7 +41,7 @@ export function generateDoubleRoundRobin(
   const randomize = opts.randomize ?? true;
   if (teamIds.length < 2) return [];
 
-  let teams: string[] = randomize ? shuffle(teamIds) : teamIds.slice();
+  const teams: string[] = randomize ? shuffle(teamIds) : teamIds.slice();
   // Odd team counts get a rotating BYE (that team rests that week).
   if (teams.length % 2 === 1) teams.push(BYE);
 

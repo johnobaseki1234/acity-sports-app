@@ -497,9 +497,77 @@ export type PlayerStats = {
   shots_on_target?: number;
   /** Goals conceded while the submitted GK — football keepers (phase-ah). */
   goals_against?: number;
-  minutes_played: number;
+  /** Shots off target / blocked, tackles, interceptions, clearances (phase-bg/bi). */
+  shots_missed?: number;
+  tackles?: number;
+  interceptions?: number;
+  clearances?: number;
+  shots_blocked?: number;
+  /** phase-bn: the view returns 0 until a game clock is captured; kept
+   *  optional and honest rather than typed as always-present. */
+  minutes_played?: number;
 
   // Basketball Performance Fields
+  two_pointers_made: number;
+  two_pointers_attempted: number;
+  three_pointers_made: number;
+  three_pointers_attempted: number;
+  free_throws_made: number;
+  free_throws_attempted: number;
+  rebounds: number;
+  /** phase-bn — the console records these; the view splits them out. */
+  offensive_rebounds?: number;
+  defensive_rebounds?: number;
+  steals: number;
+  blocks: number;
+  /** phase-bn basketball fundamentals — no box score is credible without them. */
+  turnovers?: number;
+  personal_fouls?: number;
+  technical_fouls?: number;
+
+  // Volleyball Performance Fields (phase-bl / phase-bn)
+  vb_kills?: number;
+  vb_aces?: number;
+  vb_blocks?: number;
+  vb_block_assists?: number;
+  vb_digs?: number;
+  vb_set_assists?: number;
+  vb_attack_errors?: number;
+  vb_service_errors?: number;
+  vb_reception_errors?: number;
+  vb_other_errors?: number;
+  vb_points?: number;
+
+  // Derived Performance Metrics.
+  // NOTE: these are NOT columns on the player_stats view — the view returns the
+  // raw made/attempted counts and the client computes the percentages (see
+  // lib/stats/basketball.ts). Optional so a raw view row satisfies the type
+  // without claiming a field the database does not return.
+  field_goal_percentage?: number;
+  three_point_percentage?: number;
+  free_throw_percentage?: number;
+};
+
+/**
+ * One row of the phase-bn `player_season_stats` view — the same aggregates as
+ * `PlayerStats`, but scoped to a single (player, season) instead of a lifetime.
+ */
+export type PlayerSeasonStats = {
+  player_id: string;
+  season_id: string;
+  appearances: number;
+  goals: number;
+  assists: number;
+  yellow_cards: number;
+  red_cards: number;
+  own_goals: number;
+  saves: number;
+  shots_on_target: number;
+  shots_missed: number;
+  tackles: number;
+  interceptions: number;
+  clearances: number;
+  shots_blocked: number;
   two_pointers_made: number;
   two_pointers_attempted: number;
   three_pointers_made: number;
@@ -511,9 +579,11 @@ export type PlayerStats = {
   defensive_rebounds: number;
   steals: number;
   blocks: number;
-
-  // Derived Performance Metrics
-  field_goal_percentage: number;
-  three_point_percentage: number;
-  free_throw_percentage: number;
+  turnovers: number;
+  personal_fouls: number;
+  technical_fouls: number;
+  vb_kills: number;
+  vb_aces: number;
+  vb_blocks: number;
+  vb_digs: number;
 };

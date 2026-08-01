@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Shield, UserRound, CalendarRange, Swords, Trophy, Network, Megaphone, ArrowLeftRight, UploadCloud, Inbox, RotateCcw, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Shield, UserRound, CalendarRange, Swords, Trophy, Network, Megaphone, ArrowLeftRight, UploadCloud, Inbox, RotateCcw, ScrollText, type LucideIcon } from "lucide-react";
 
 const NAV: { href: string; label: string; Icon: LucideIcon }[] = [
   { href: "/admin", label: "Dashboard", Icon: LayoutDashboard },
@@ -16,6 +16,7 @@ const NAV: { href: string; label: string; Icon: LucideIcon }[] = [
   { href: "/admin/content", label: "Content", Icon: Megaphone },
   { href: "/admin/network", label: "Network", Icon: Network },
   { href: "/admin/leads", label: "Leads", Icon: Inbox },
+  { href: "/admin/audit", label: "Audit Log", Icon: ScrollText },
   { href: "/admin/reset", label: "Season Reset", Icon: RotateCcw },
 ];
 

@@ -22,9 +22,12 @@ import { ShotOutcomePicker } from "./ShotOutcomePicker";
 import { sortBasketballPlayers } from "@/lib/basketball/position";
 import { ChaosMonkey } from "./ChaosMonkey";
 import { ZonePicker } from "./ZonePicker";
-import { notifyMatchStarted, notifyMatchEnded, notifyKeyMoment } from "@/lib/notifications/client";
+import { notifyMatchStarted, notifyMatchEnded, notifyKeyMoment, advanceCompetitions as postCompetitionSync } from "@/lib/notifications/client";
 
 const GOAL_EVENT_TYPES = new Set(["goal", "penalty_scored"]);
+
+/** Period-close tokens that invalidate late-arriving score packets. */
+const PERIOD_CLOSE_TYPES = ["quarter_end", "set_end", "half_end", "match_end"];
 
 function useOnlineStatus() {
   const [isOnline, setIsOnline] = useState(
@@ -86,6 +89,14 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
   const isRoleScoped = role !== "full";
 
   const [match, setMatch] = useState(initialMatch);
+
+  /** Identifies this device to the service-role API routes. The authenticated
+   *  path is proven by the session cookie; the anonymous /score/[token] path
+   *  has no session, so it forwards the match-scoped token instead. */
+  const notifyTarget = useMemo(
+    () => ({ matchId: initialMatch.id, scorerToken }),
+    [initialMatch.id, scorerToken]
+  );
 
   // ── Token-mode write path ────────────────────────────────────────────────
   // An anonymous /score/[token] session never gets a Supabase auth session,
@@ -218,6 +229,17 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
 
   useEffect(() => () => { if (alertTimer.current) clearTimeout(alertTimer.current); }, []);
 
+  // Escape closes the ledger action sheet — the one bespoke modal here (the
+  // pickers below are their own components with their own key handling).
+  useEffect(() => {
+    if (!editingEvent) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setEditingEvent(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [editingEvent]);
+
   // Load queue count from IndexedDB on mount (handles stale offline events from previous sessions)
   useEffect(() => {
     getQueue(match.id).then((events) => setQueueSize(events.length));
@@ -227,9 +249,34 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
     const queued = await getQueue(match.id);
     if (queued.length === 0) return;
     setIsFlushing(true);
-    let homeDelta = 0;
-    let awayDelta = 0;
+
+    // Revalidate before replay: a scoring event queued in period N is stale if
+    // that period was already closed (by another device, or by this one after
+    // reconnect) before the queue drained. Replaying it would resurrect points
+    // into a finished quarter. Fetch the period-close tokens once and drop any
+    // queued scoring event whose period is already shut.
+    const { data: closers } = await supabase
+      .from("match_events")
+      .select("period, event_type")
+      .eq("match_id", match.id)
+      .in("event_type", PERIOD_CLOSE_TYPES);
+    const closedPeriods = new Set(
+      (closers ?? []).map((c) => c.period as number).filter((p) => p != null)
+    );
+
     for (const ev of queued) {
+      const isScoring = ev.scoreEffect != null;
+      if (isScoring && closedPeriods.has(ev.payload.period)) {
+        // Stale — the period it belongs to is closed. Drop it and its ghost
+        // rather than replaying a point into a finished period.
+        setEvents((prev) => prev.filter((e) => e.id !== ev.tempId));
+        await dequeue(ev.id!);
+        setQueueSize((prev) => Math.max(0, prev - 1));
+        raiseSyncAlert(
+          "A queued score was dropped on reconnect — its period had already been closed. Re-enter it in the current period if it still stands."
+        );
+        continue;
+      }
       const { data: inserted, error } = await insertMatchEvent(ev.payload);
       if (error || !inserted) break; // stop on first failure; retry next reconnect
       setEvents((prev) => {
@@ -238,32 +285,20 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
           ? withoutGhost
           : [inserted as MatchEvent, ...withoutGhost];
       });
-      if (ev.scoreEffect) {
-        if (ev.scoreEffect.isHome) homeDelta += ev.scoreEffect.value;
-        else awayDelta += ev.scoreEffect.value;
-      }
       await dequeue(ev.id!);
       setQueueSize((prev) => Math.max(0, prev - 1));
     }
-    // Same reasoning as logEvent: trg_update_match_score already recomputed
-    // the score from the ledger as each event above was replayed, and a
-    // token can't patch scores directly (only the trigger may) — skip the
-    // redundant/blocked manual patch in token mode.
-    if ((homeDelta !== 0 || awayDelta !== 0) && !scorerToken) {
-      const { data: freshMatch } = await supabase
-        .from("matches")
-        .select("home_score, away_score")
-        .eq("id", match.id)
-        .single();
-      if (freshMatch) {
-        await patchMatch({
-          home_score: (freshMatch.home_score ?? 0) + homeDelta,
-          away_score: (freshMatch.away_score ?? 0) + awayDelta,
-        });
-      }
-    }
+    // No score patch here either — and this one was worse than a race, it was
+    // a straight double-count. Replaying each queued event fires the ledger
+    // trigger, which recomputes the score INCLUDING those events. The old code
+    // then re-read that already-correct score and added the same deltas on top,
+    // so reconnecting after logging three offline goals published six.
+    //
+    // The trigger's ledger sum is the only writer; the realtime subscription
+    // delivers the result. See the longer note in logEvent().
     setIsFlushing(false);
-  }, [match.id, supabase, scorerToken]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.id, scorerToken, supabase, raiseSyncAlert]);
 
   useEffect(() => {
     if (isOnline) flushQueue();
@@ -556,9 +591,44 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
     });
   }
 
+  /**
+   * Match-CONTROL writes (start / end period / next period) are handled
+   * differently from event logging, on purpose.
+   *
+   * Events queue offline and replay later — a goal logged in a dead spot is
+   * still a goal. But status/period is shared control state that the OTHER two
+   * devices in the split are waiting on over realtime: a Home Scorer's event
+   * buttons only appear once the Official flips the match to "live". Silently
+   * queueing that flip (or worse, letting three offline devices each stage a
+   * conflicting status and replaying them last-write-wins) desyncs the whole
+   * table. So control writes require a live connection, fail LOUDLY when the
+   * network drops, and are applied optimistically only after the write is
+   * confirmed — which is exactly the bug this fixes: the old code never checked
+   * the result, so a failed "Start Match" left the console frozen on "Not
+   * started" while the scorer jabbed the button.
+   *
+   * Returns true on success; on failure it raises the sync banner and the
+   * caller aborts without pretending the state changed.
+   */
+  async function commitControl(patch: Record<string, unknown>): Promise<boolean> {
+    if (!isOnline) {
+      raiseSyncAlert("You're offline — match control (start, end period, next period) needs a connection. Reconnect, then try again.");
+      return false;
+    }
+    const { error } = await patchMatch(patch);
+    if (error) {
+      raiseSyncAlert(`That didn't save: ${error.message}. Nothing changed — check your connection and retry.`);
+      return false;
+    }
+    // Confirmed — reflect it locally at once so the console never sits on a
+    // stale status waiting for the realtime echo.
+    setMatch((prev) => ({ ...prev, ...patch }));
+    return true;
+  }
+
   async function startMatch() {
     setSaving(true);
-    await patchMatch({
+    const ok = await commitControl({
       status: "live",
       current_period: 1,
       started_at: new Date().toISOString(),
@@ -567,8 +637,9 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
       period_start_time: new Date().toISOString(),
       clock_running: true,
     });
+    if (!ok) { setSaving(false); return; }
     await logSystemEvent(getPeriodStartEventType());
-    notifyMatchStarted(match.id);
+    notifyMatchStarted(notifyTarget);
     setSaving(false);
   }
 
@@ -606,7 +677,7 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
         const winner = newHomeSetsWon >= newAwaySetsWon ? match.home_team?.name : match.away_team?.name;
         if (!confirm(`End match? ${winner} wins ${newHomeSetsWon}–${newAwaySetsWon} sets.`)) return;
         setSaving(true);
-        await patchMatch({
+        const ok = await commitControl({
           status: "finished",
           clock_running: false,
           finished_at: new Date().toISOString(),
@@ -615,8 +686,9 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
           home_sets: newHomeSets,
           away_sets: newAwaySets,
         });
+        if (!ok) { setSaving(false); return; }
         await logSystemEvent("match_end");
-        notifyMatchEnded(match.id);
+        notifyMatchEnded(notifyTarget);
         advanceCompetitions();
         setSaving(false);
         router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
@@ -624,7 +696,7 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
       }
 
       setSaving(true);
-      await patchMatch({
+      const ok = await commitControl({
         status: "halftime",
         clock_running: false,
         home_score: newHomeSetsWon,
@@ -632,6 +704,7 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
         home_sets: newHomeSets,
         away_sets: newAwaySets,
       });
+      if (!ok) { setSaving(false); return; }
       await logSystemEvent("set_end");
       setSaving(false);
       return;
@@ -646,38 +719,41 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
     if (canEndMatch) {
       if (!confirm("End the match? This will finalize the score.")) return;
       setSaving(true);
-      await patchMatch({
+      const ok = await commitControl({
         status: "finished",
         clock_running: false,
         finished_at: new Date().toISOString(),
       });
+      if (!ok) { setSaving(false); return; }
       await logSystemEvent("match_end");
-      notifyMatchEnded(match.id);
+      notifyMatchEnded(notifyTarget);
       advanceCompetitions();
       setSaving(false);
       router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
       return;
     }
     setSaving(true);
-    await patchMatch({
+    const ok = await commitControl({
       status: "halftime",
       clock_running: false,
     });
+    if (!ok) { setSaving(false); return; }
     await logSystemEvent(getPeriodEndEventType());
     if (isBasketball) {
-      notifyKeyMoment(match.id, { eventType: "quarter_end", quarterNumber: match.current_period });
+      notifyKeyMoment(notifyTarget, { eventType: "quarter_end", quarterNumber: match.current_period });
     }
     setSaving(false);
   }
 
   async function startNextPeriod() {
     setSaving(true);
-    await patchMatch({
+    const ok = await commitControl({
       status: "live",
       current_period: (match.current_period ?? 1) + 1,
       period_start_time: new Date().toISOString(),
       clock_running: true,
     });
+    if (!ok) { setSaving(false); return; }
     await logSystemEvent(getPeriodStartEventType());
     setSaving(false);
   }
@@ -689,18 +765,13 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
    * scorer; a failure here only means the admin has to press "Advance
    * competitions" manually.
    *
-   * Goes through the service-role API route rather than the server action
-   * directly: `tournament_nodes` writes are admin-only RLS, so a School_Scorer
-   * finishing a match needs the write to happen server-side with the service
-   * key, not their own session (same pattern as the match-ended notification).
+   * The route runs service-role (tournament_nodes is admin-only RLS) and so
+   * re-checks this device's own write access to THIS match before doing
+   * anything — hence passing the match id and, on the token path, the token.
    */
   function advanceCompetitions() {
     if (!match.season_id) return;
-    fetch("/api/competitions/sync", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ seasonId: match.season_id }),
-    }).catch(() => {});
+    postCompetitionSync(notifyTarget, match.season_id);
   }
 
   function handleEventButton(eventType: EventTypeConfig, teamId: string, side: "home" | "away") {
@@ -850,9 +921,6 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
     }
   }
 
-  /** Period-close tokens that invalidate late-arriving score packets. */
-  const PERIOD_CLOSE_TYPES = ["quarter_end", "set_end", "half_end", "match_end"];
-
   async function logEvent(
     eventType: any,
     teamId: string,
@@ -1000,37 +1068,81 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
         : [inserted as MatchEvent, ...withoutGhost];
     });
 
-    // trg_update_match_score (a SECURITY DEFINER trigger on match_events) already
-    // recomputed home_score/away_score from the ledger the instant the insert
-    // above landed — that happens identically whichever path inserted the row.
-    // In token mode this manual patch would also be a no-op at best: home/away
-    // tokens are deliberately not allowed to set the score directly (only the
-    // trigger, deriving it from the real ledger, may), so calling it here would
-    // either double up on the trigger's work or surface a confusing "sync
-    // failed" alert for a goal that in fact recorded correctly.
-    if (affectsScore && !scorerToken) {
-      const { error: scoreError } = await patchMatch({
-        home_score: creditsHome ? prevScores.home + eventType.score_value : prevScores.home,
-        away_score: !creditsHome ? prevScores.away + eventType.score_value : prevScores.away,
-      });
-      if (scoreError) {
-        raiseSyncAlert("Event saved, but the scoreboard update failed to sync. Score will correct on next refresh.");
-      }
-    }
+    // ── The score is NOT written from here. Deliberately. ────────────────────
+    //
+    // `trg_update_match_score` (a SECURITY DEFINER trigger on match_events)
+    // recomputes home_score/away_score by SUMMING THE WHOLE LEDGER the instant
+    // the insert above lands. It is the single authority, and it is always
+    // right by construction.
+    //
+    // This used to *also* patch the score from the client, as
+    // `prevScores.home + score_value` — a value derived from a snapshot taken
+    // before the insert. With the 3-device split that is a lost-update race:
+    //
+    //   Home device reads score 10–8, logs a 2pt basket.
+    //   Away device reads score 10–8, logs a free throw.
+    //   Trigger (correct, ledger-derived): 12–9.
+    //   Home device then patches its stale arithmetic: 12–8.  ← away's point gone
+    //
+    // The public scoreboard silently loses points, and stays wrong until some
+    // other event happens to fire the trigger again. Removing the patch closes
+    // the race with no loss of function: optimistic local state still updates
+    // instantly for the scorer, and the authoritative value arrives over the
+    // realtime `matches` subscription a moment later.
+    //
+    // Volleyball is the one sport whose score the trigger does not derive (it
+    // short-circuits on sport slug, because sets are not a ledger sum) — and
+    // volleyball never reaches this component; it has its own console.
 
     if (sport.slug === "football" && GOAL_EVENT_TYPES.has(eventType.type)) {
-      notifyKeyMoment(match.id, { eventType: eventType.type, playerId: player?.id, playerName: player?.name });
+      notifyKeyMoment(notifyTarget, { eventType: eventType.type, playerId: player?.id, playerName: player?.name });
     }
 
     setSaving(false);
   }
 
-  // Durable, DB-backed undo: ask the database for the latest ACTIVE (non-voided)
-  // event for this match and void it — never trusts session-local React state,
-  // so it survives reloads and stays correct across the 3-device split.
+  // Undo the most recent active event.
+  //
+  // ONLINE: ask the database for the latest non-voided row and void it — this
+  // is the authority, so undo stays correct across the 3-device split even if
+  // another device logged the last event.
+  //
+  // OFFLINE: the DB is unreachable, so fall back to the newest active event in
+  // local state (by the monotonic sequence, then commit time). This is exactly
+  // when undo matters most — a scorer who just mis-tapped in a dead spot — and
+  // the old code query-only, so undo was impossible with no signal. A locally
+  // queued event (still an optimistic ghost) is simply dropped from the queue.
   async function undoLast() {
     if (!confirm("Void the most recent event?")) return;
     setSaving(true);
+
+    if (!isOnline) {
+      const newest = reconcileMatchEvents(events, "desc").find((e) => !e.voided_at);
+      if (!newest) {
+        raiseSyncAlert("Nothing to undo yet.");
+        setSaving(false);
+        return;
+      }
+      // An optimistic ghost hasn't reached the DB — pull it from the offline
+      // queue so it never replays, instead of trying to void a row that
+      // doesn't exist server-side.
+      if (newest.id.startsWith("optimistic-")) {
+        setEvents((prev) => prev.filter((e) => e.id !== newest.id));
+        const q = await getQueue(match.id);
+        const match_ = q.find((x) => x.tempId === newest.id);
+        if (match_?.id != null) {
+          await dequeue(match_.id);
+          setQueueSize((n) => Math.max(0, n - 1));
+        }
+      } else {
+        // A confirmed row: mark it voided locally and let voidEvent's own
+        // offline handling reconcile on reconnect.
+        await voidEvent(newest.id);
+      }
+      setSaving(false);
+      return;
+    }
+
     const { data: latest, error: findErr } = await supabase
       .from("match_events")
       .select("id")
@@ -1946,7 +2058,13 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
 
       {/* Ledger action sheet — void / restore / re-attribute an existing event */}
       {editingEvent && (
-        <div className="fixed inset-0 bg-black/70 z-50 flex items-end" onClick={() => setEditingEvent(null)}>
+        <div
+          className="fixed inset-0 bg-black/70 z-50 flex items-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Event actions"
+          onClick={() => setEditingEvent(null)}
+        >
           <div className="fx-surface-solid w-full rounded-t-2xl p-4 space-y-3" onClick={(e) => e.stopPropagation()}>
             <div className="text-center space-y-1">
               <p className="flex flex-wrap items-center justify-center gap-2 font-bold text-white">

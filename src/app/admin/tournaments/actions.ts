@@ -1,9 +1,10 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 import { revalidatePath } from "next/cache";
 import { planBracket, type BracketSize, BRACKET_SIZES } from "@/lib/tournaments/bracket";
-import { BEST_OF_OPTIONS, isBestOf, type BestOf } from "@/lib/basketball/playoffSeries";
+import { isBestOf, type BestOf } from "@/lib/basketball/playoffSeries";
 
 export type BracketActionResult = { ok: true } | { ok: false; error: string };
 
@@ -30,7 +31,9 @@ export async function createTournament(input: {
   if (!input.sportId) return { ok: false, error: "Pick a sport." };
   if (!input.startDate || !input.endDate) return { ok: false, error: "Set a start and end date." };
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { data, error } = await supabase
     .from("seasons")
     .insert({
@@ -48,6 +51,7 @@ export async function createTournament(input: {
     .single();
   if (error || !data) return { ok: false, error: error?.message ?? "Failed to create tournament." };
 
+  await auditLog(admin.ctx.userId, "tournament.create", { type: "season", id: data.id, label: name });
   revalidatePath("/admin/tournaments", "layout");
   return { ok: true, seasonId: data.id };
 }
@@ -85,7 +89,9 @@ export async function generateBracket(input: {
     return { ok: false, error: e instanceof Error ? e.message : "Invalid bracket setup." };
   }
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
 
   // Basketball playoffs use best-of-N SERIES; every other sport keeps one game
   // per node. Detect the sport up front to branch the generation.
@@ -252,7 +258,9 @@ export async function scheduleSeriesGame(input: {
   if (!scheduledAt || Number.isNaN(new Date(scheduledAt).getTime())) {
     return { ok: false, error: "Set a valid date & time." };
   }
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
 
   const { data: series, error } = await supabase
     .from("playoff_series")
@@ -314,7 +322,9 @@ export async function createNodeFixture(input: {
   if (!scheduledAt || Number.isNaN(new Date(scheduledAt).getTime())) {
     return { ok: false, error: "Set a valid date & time." };
   }
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
 
   const { data: node, error } = await supabase
     .from("tournament_nodes")
@@ -343,7 +353,9 @@ export async function createNodeFixture(input: {
 
 /** Deletes a season's bracket (nodes + any still-scheduled fixtures/series games). */
 export async function deleteBracket(seasonId: string): Promise<BracketActionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
 
   const { data: nodes } = await supabase
     .from("tournament_nodes")

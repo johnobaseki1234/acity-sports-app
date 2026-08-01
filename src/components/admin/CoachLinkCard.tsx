@@ -42,7 +42,7 @@ export function CoachLinkCard({ teamId, token }: { teamId: string; token: string
       <div>
         <h3 className="font-bold text-white text-sm">Coach Link</h3>
         <p className="text-[11px] text-gray-400 mt-1">
-          Send this link to the team's coach — no login required. They can manage the roster and submit
+          Send this link to the team&apos;s coach — no login required. They can manage the roster and submit
           matchday lineups. Anyone with the link can use it, so rotate it if it leaks.
         </p>
       </div>

@@ -11,6 +11,11 @@ import {
 } from "@/lib/utils/singleGameStats";
 import { buildFootballPlayerLine, type FootballPlayerLine } from "@/lib/football/matchRating";
 import { ratingTone } from "@/lib/ratings/football";
+import {
+  computeVolleyballPlayerStats,
+  fmtHittingPct,
+  type VolleyballPlayerStats,
+} from "@/lib/volleyball/stats";
 
 type Props = {
   homeTeam?: Team;
@@ -31,6 +36,7 @@ type Props = {
 
 type Row = { player: Player; stats: SingleGameStats };
 type FootballRow = { player: Player } & FootballPlayerLine;
+type VolleyballRow = { player: Player; stats: VolleyballPlayerStats };
 
 export function BoxScore({
   homeTeam,
@@ -46,6 +52,7 @@ export function BoxScore({
 }: Props) {
   const isBasketball = sport.slug === "basketball";
   const isFootball = sport.slug === "football";
+  const isVolleyball = sport.slug === "volleyball";
 
   const buildRows = (roster: Player[]): Row[] =>
     roster
@@ -85,6 +92,37 @@ export function BoxScore({
     () => (isFootball ? buildFootballRows(awayRoster) : []),
     [isFootball, awayRoster, events, sport, lineups, match]
   );
+
+  // Volleyball reads a completely different stat line from the same ledger —
+  // kills, aces, blocks, digs and the terminal-action efficiency figures the
+  // dedicated console records. Rows sort by rally-winning points.
+  const buildVolleyballRows = (roster: Player[]): VolleyballRow[] =>
+    roster
+      .map((player) => ({ player, stats: computeVolleyballPlayerStats(player.id, events) }))
+      .sort(
+        (a, b) =>
+          b.stats.points - a.stats.points ||
+          b.stats.digs - a.stats.digs ||
+          a.player.jersey_number - b.player.jersey_number
+      );
+
+  const homeVolleyballRows = useMemo(
+    () => (sport.slug === "volleyball" ? buildVolleyballRows(homeRoster) : []),
+    [sport.slug, homeRoster, events]
+  );
+  const awayVolleyballRows = useMemo(
+    () => (sport.slug === "volleyball" ? buildVolleyballRows(awayRoster) : []),
+    [sport.slug, awayRoster, events]
+  );
+
+  if (isVolleyball) {
+    return (
+      <div className="space-y-4">
+        <VolleyballTeamGrid teamName={homeTeam?.name ?? "Home"} teamSlug={homeTeam?.slug} rows={homeVolleyballRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
+        <VolleyballTeamGrid teamName={awayTeam?.name ?? "Away"} teamSlug={awayTeam?.slug} rows={awayVolleyballRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
+      </div>
+    );
+  }
 
   if (isBasketball) {
     return (
@@ -386,6 +424,101 @@ function TeamGrid({
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * Volleyball box score. The generic grid showed PTS/AST/BLK/FLS, which for
+ * volleyball meant kills, aces and blocks collapsed into a single "points"
+ * column and a fouls column that is always zero. This surfaces the line the
+ * dedicated console actually records.
+ *
+ * HIT% is the terminal-action hitting percentage — (kills − attack errors)
+ * over (kills + attack errors) — labelled as such because Fenrix logs
+ * rally-ending touches, not every attack attempt.
+ */
+function VolleyballTeamGrid({
+  teamName,
+  teamSlug,
+  rows,
+  matchId,
+  onSelectPlayer,
+}: {
+  teamName: string;
+  teamSlug?: string;
+  rows: VolleyballRow[];
+  matchId?: string;
+  onSelectPlayer?: (player: Player) => void;
+}) {
+  if (rows.length === 0) return null;
+
+  // A squad member who never produced a terminal touch adds a row of zeroes
+  // and nothing else — keep them out unless nobody registered at all.
+  const active = rows.filter(
+    (r) =>
+      r.stats.points > 0 ||
+      r.stats.digs > 0 ||
+      r.stats.assists > 0 ||
+      r.stats.blockAssists > 0 ||
+      r.stats.attackErrors > 0 ||
+      r.stats.serviceErrors > 0 ||
+      r.stats.receptionErrors > 0 ||
+      r.stats.otherErrors > 0
+  );
+  const shown = active.length > 0 ? active : rows;
+
+  return (
+    <div className="rounded-2xl border border-white/10 bg-zinc-900/70 overflow-hidden">
+      <TeamHeading name={teamName} slug={teamSlug} />
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[520px] text-sm">
+          <thead>
+            <tr className="text-[10px] font-black uppercase tracking-wider text-zinc-300 border-b border-white/10">
+              <th className="text-left font-black pl-4 pr-2 py-2">Player</th>
+              <th className="text-right font-black px-2 py-2 w-12" title="Points (kills + aces + blocks)">PTS</th>
+              <th className="text-right font-black px-2 py-2 w-12" title="Kills">K</th>
+              <th className="text-right font-black px-2 py-2 w-12" title="Aces">ACE</th>
+              <th className="text-right font-black px-2 py-2 w-12" title="Blocks">BLK</th>
+              <th className="text-right font-black px-2 py-2 w-12" title="Digs">DIG</th>
+              <th className="text-right font-black px-2 py-2 w-12" title="Set assists">AST</th>
+              <th className="text-right font-black px-2 py-2 w-12" title="Total errors">ERR</th>
+              <th className="text-right font-black pl-2 pr-4 py-2 w-14" title="Terminal-action hitting percentage">HIT%</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map(({ player, stats }) => {
+              const errors =
+                stats.attackErrors + stats.serviceErrors + stats.receptionErrors + stats.otherErrors;
+              return (
+                <tr
+                  key={player.id}
+                  onClick={onSelectPlayer ? () => onSelectPlayer(player) : undefined}
+                  className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${onSelectPlayer ? "cursor-pointer" : ""}`}
+                >
+                  <td className="pl-4 pr-2 py-2">
+                    <PlayerNameCell player={player} matchId={matchId} />
+                  </td>
+                  <td className={`text-right px-2 py-2 tabular-nums font-bold ${stats.points > 0 ? "text-fenrix-volt" : "text-zinc-300"}`}>
+                    {stats.points}
+                  </td>
+                  <td className="text-right px-2 py-2 tabular-nums font-semibold text-zinc-300">{stats.kills}</td>
+                  <td className="text-right px-2 py-2 tabular-nums font-semibold text-zinc-300">{stats.aces}</td>
+                  <td className="text-right px-2 py-2 tabular-nums font-semibold text-zinc-300">{stats.blocks}</td>
+                  <td className="text-right px-2 py-2 tabular-nums font-semibold text-zinc-300">{stats.digs}</td>
+                  <td className="text-right px-2 py-2 tabular-nums font-semibold text-zinc-300">{stats.assists}</td>
+                  <td className={`text-right px-2 py-2 tabular-nums font-semibold ${errors > 0 ? "text-fenrix-crimson" : "text-zinc-300"}`}>
+                    {errors}
+                  </td>
+                  <td className="text-right pl-2 pr-4 py-2 tabular-nums font-bold text-zinc-200">
+                    {fmtHittingPct(stats.hittingPct)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

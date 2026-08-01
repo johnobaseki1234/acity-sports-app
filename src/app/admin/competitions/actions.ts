@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { checkAdmin } from "@/lib/auth/adminGuard";
 import { revalidatePath } from "next/cache";
 import { computeStandings } from "@/lib/utils/standings";
 import { generateDoubleRoundRobin, matchweekCount, pairingKey } from "@/lib/football/roundRobin";
@@ -30,7 +31,11 @@ async function loadLeagueSeason(
   seasonId: string,
   allowedSports: string[] = ["football"]
 ): Promise<LoadedLeague> {
-  const supabase = await createClient();
+  // Every competition generator (fixtures, group draw, cup/CL seeding, super
+  // cup) funnels through here, so one guard covers the lot.
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { data } = await supabase
     .from("seasons")
     .select("*, sport:sports(slug, name)")
@@ -166,7 +171,9 @@ export async function drawGroupStage(input: {
   daysBetweenRounds?: number;
   venue?: string;
 }): Promise<CompetitionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { data } = await supabase
     .from("seasons")
     .select("*, sport:sports(slug)")
@@ -347,8 +354,9 @@ export async function syncCompetitionProgression(input: {
   nextRoundAt?: string;
   venue?: string;
 }): Promise<CompetitionResult> {
-  const supabase = await createClient();
-  const res = await runProgression(supabase, input.leagueSeasonId, {
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const res = await runProgression(admin.ctx.supabase, input.leagueSeasonId, {
     nextRoundAt: input.nextRoundAt,
     venue: input.venue,
   });

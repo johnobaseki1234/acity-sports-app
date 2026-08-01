@@ -37,29 +37,75 @@ export function HeaderSearch() {
   const [isSearchActive, setIsSearchActive] = useState(false);
   const [query, setQuery] = useState("");
   const [pool, setPool] = useState<SearchItem[]>([]);
+  const [searching, setSearching] = useState(false);
   // Portal target: the header's backdrop-blur wrapper is a CSS containing
   // block for `position: fixed` descendants, which would clip this overlay
   // to the header's own height. Rendering into document.body escapes that.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  // Build the search index from real base tables (not the player_stats view,
-  // which PostgREST can't embed a players relationship from — that returned 0).
+  /**
+   * Query the database per keystroke instead of holding an in-memory index.
+   *
+   * This previously fetched every active player, team and season into browser
+   * memory the first time the overlay opened, then filtered client-side. At
+   * one school that is merely wasteful; past PostgREST's 1,000-row ceiling it
+   * truncates silently, so players simply stop being findable with no error.
+   *
+   * `ilike` with a capped `limit` per section keeps the payload proportional
+   * to what is displayed, and the debounce keeps it to roughly one round trip
+   * per typed word rather than one per character.
+   */
   useEffect(() => {
-    if (!isSearchActive || pool.length > 0) return;
+    const q = query.trim();
+    if (!isSearchActive || q.length < 2) {
+      setPool([]);
+      setSearching(false);
+      return;
+    }
 
-    async function buildIndex() {
+    let cancelled = false;
+    setSearching(true);
+    const pattern = `%${q.replace(/[%_]/g, "")}%`;
+
+    const handle = setTimeout(async () => {
       const [players, teams, leagues] = await Promise.all([
         supabase
           .from("players")
-          .select("id, name, jersey_number, position, is_active, team:teams(name, short_name)")
-          .eq("is_active", true),
-        supabase.from("teams").select("id, name, short_name, slug").eq("is_active", true),
-        supabase.from("seasons").select("id, name, is_active, end_date, sport:sports(slug, name)").eq("is_active", true),
+          .select("id, name, jersey_number, position, team:teams(name, short_name)")
+          .eq("is_active", true)
+          .ilike("name", pattern)
+          .limit(20),
+        supabase
+          .from("teams")
+          .select("id, name, short_name, slug")
+          .eq("is_active", true)
+          .or(`name.ilike.${pattern},short_name.ilike.${pattern}`)
+          .limit(12),
+        supabase
+          .from("seasons")
+          .select("id, name, is_active, end_date, sport:sports(slug, name)")
+          .eq("is_active", true)
+          .ilike("name", pattern)
+          .limit(10),
       ]);
+      if (cancelled) return;
 
       const items: SearchItem[] = [];
 
+      for (const s of (leagues.data ?? []).filter(isSeasonLive)) {
+        const sport = (s.sport as unknown as { slug?: string; name?: string } | null) ?? null;
+        items.push({
+          kind: "league",
+          id: s.id,
+          label: s.name,
+          sublabel: sport?.name ?? "League",
+          href: sport?.slug ? `/standings/${sport.slug}?season=${s.id}` : "/standings",
+        });
+      }
+      for (const t of teams.data ?? []) {
+        items.push({ kind: "team", id: t.id, label: t.name, sublabel: t.short_name ?? "", href: `/team/${t.slug}` });
+      }
       for (const p of players.data ?? []) {
         const team = (p.team as unknown as { name?: string; short_name?: string } | null) ?? null;
         items.push({
@@ -72,24 +118,16 @@ export function HeaderSearch() {
           href: `/player/${p.id}`,
         });
       }
-      for (const t of teams.data ?? []) {
-        items.push({ kind: "team", id: t.id, label: t.name, sublabel: t.short_name ?? "", href: `/team/${t.slug}` });
-      }
-      for (const s of (leagues.data ?? []).filter(isSeasonLive)) {
-        const sport = (s.sport as unknown as { slug?: string; name?: string } | null) ?? null;
-        items.push({
-          kind: "league",
-          id: s.id,
-          label: s.name,
-          sublabel: sport?.name ?? "League",
-          href: sport?.slug ? `/standings/${sport.slug}` : "/standings",
-        });
-      }
 
       setPool(items);
-    }
-    buildIndex();
-  }, [isSearchActive, pool.length, supabase]);
+      setSearching(false);
+    }, 220);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(handle);
+    };
+  }, [isSearchActive, query, supabase]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -112,14 +150,13 @@ export function HeaderSearch() {
   const grouped = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return null;
-    const matched = pool
-      .filter((item) => item.label.toLowerCase().includes(q) || item.sublabel.toLowerCase().includes(q))
-      // Prefix matches first, then alphabetical — keeps the most likely hit on top.
-      .sort((a, b) => {
-        const ap = a.label.toLowerCase().startsWith(q) ? 0 : 1;
-        const bp = b.label.toLowerCase().startsWith(q) ? 0 : 1;
-        return ap - bp || a.label.localeCompare(b.label);
-      });
+    // The database already did the matching; this only orders prefix hits
+    // first, which is cheaper to do here than as a SQL ordering expression.
+    const matched = [...pool].sort((a, b) => {
+      const ap = a.label.toLowerCase().startsWith(q) ? 0 : 1;
+      const bp = b.label.toLowerCase().startsWith(q) ? 0 : 1;
+      return ap - bp || a.label.localeCompare(b.label);
+    });
     return {
       league: matched.filter((i) => i.kind === "league"),
       team: matched.filter((i) => i.kind === "team"),
@@ -178,6 +215,12 @@ export function HeaderSearch() {
                   <p className="fx-meta">
                     Search the entire network — leagues, teams and players.
                   </p>
+                </div>
+              ) : query.trim().length < 2 ? (
+                <div className="py-16 text-center fx-meta">Keep typing — two characters minimum.</div>
+              ) : searching ? (
+                <div className="py-16 text-center fx-meta" role="status">
+                  Searching…
                 </div>
               ) : total === 0 ? (
                 <div className="py-16 text-center fx-meta">

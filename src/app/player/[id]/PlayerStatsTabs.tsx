@@ -1,10 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Columns2 } from "lucide-react";
+import Link from "next/link";
+import { Columns2, CalendarClock } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { ShotDistribution } from "@/components/matches/ShotDistribution";
 import type { ZoneEvent } from "@/lib/utils/singleGameStats";
+import type { PlayerMatchLogRow } from "@/lib/stats/playerMatchLog";
 
 /** One profile metric: value plus an optional annotation (league rank / qualifying note). */
 export type StatLine = {
@@ -20,8 +22,9 @@ export type SportStatBlock = {
   teamName: string;
   playerId: string;
   stats: StatLine[];
+  appearances: number;
   zoneEvents: ZoneEvent[];
-  events: { id: string; label: string; minute: number | null; matchup: string }[];
+  matchLog: PlayerMatchLogRow[];
 };
 
 export function PlayerStatsTabs({ blocks }: { blocks: SportStatBlock[] }) {
@@ -65,9 +68,15 @@ export function PlayerStatsTabs({ blocks }: { blocks: SportStatBlock[] }) {
         <SportIcon slug={block.sportSlug} className="h-5 w-5 text-fenrix-volt" /> {block.sportName}{" "}
         {block.sportSlug === "basketball" ? "Game Averages" : block.sportSlug === "football" ? "Season Totals" : "Statistics"}
       </h2>
-      {block.teamName && (
-        <p className="text-sm text-zinc-500 mb-4">{block.teamName}</p>
-      )}
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-500 mb-4">
+        {block.teamName && <span>{block.teamName}</span>}
+        {block.teamName && block.appearances > 0 && <span aria-hidden className="fx-dot" />}
+        {block.appearances > 0 && (
+          <span className="font-semibold text-zinc-300">
+            {block.appearances} appearance{block.appearances === 1 ? "" : "s"}
+          </span>
+        )}
+      </p>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-8">
         {block.stats.map((stat) => (
@@ -115,29 +124,54 @@ export function PlayerStatsTabs({ blocks }: { blocks: SportStatBlock[] }) {
         </div>
       )}
 
-      <div className="bg-zinc-900/70 border border-white/10 rounded-xl p-6">
-        <h3 className="text-lg font-bold mb-4 text-white border-b border-white/10 pb-2">
-          Last 10 Events
+      <div className="bg-zinc-900/70 border border-white/10 rounded-xl p-4 sm:p-6">
+        <h3 className="flex items-center gap-2 text-lg font-bold mb-4 text-white border-b border-white/10 pb-2">
+          <CalendarClock className="h-4 w-4 text-fenrix-volt" /> Match Log
         </h3>
-        {block.events.length === 0 ? (
-          <p className="text-zinc-400 text-sm">No match actions logged for this sport yet.</p>
+        {block.matchLog.length === 0 ? (
+          <p className="text-zinc-400 text-sm">No matches logged for this sport yet.</p>
         ) : (
-          <div className="space-y-3">
-            {block.events.map((event) => (
-              <div
-                key={event.id}
-                className="p-3 border border-white/10 rounded-xl flex justify-between items-center bg-white/[0.03] text-sm"
-              >
-                <div>
-                  <span className="font-semibold text-fenrix-volt capitalize mr-2">{event.label}</span>
-                  {event.minute != null && (
-                    <span className="text-zinc-500 font-mono text-xs">Minute {event.minute}</span>
+          <ul className="space-y-2">
+            {block.matchLog.map((m) => (
+              <li key={m.matchId}>
+                <Link
+                  href={`/match/${m.matchId}?fromPlayer=1`}
+                  className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-2.5 transition hover:border-fenrix-volt/40 hover:bg-white/[0.06]"
+                >
+                  {m.result && (
+                    <span
+                      className={`grid h-6 w-6 shrink-0 place-items-center rounded-md text-[11px] font-black ${
+                        m.result === "W"
+                          ? "bg-fenrix-volt/15 text-fenrix-volt"
+                          : m.result === "L"
+                            ? "bg-fenrix-crimson/15 text-fenrix-crimson"
+                            : "bg-white/10 text-zinc-300"
+                      }`}
+                      aria-label={m.result === "W" ? "Win" : m.result === "L" ? "Loss" : "Draw"}
+                    >
+                      {m.result}
+                    </span>
                   )}
-                </div>
-                <div className="text-zinc-400 text-xs">{event.matchup}</div>
-              </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-sm font-bold text-white">vs {m.opponentShort}</span>
+                      {m.scoreline && (
+                        <span className="truncate font-mono text-[11px] text-zinc-400">{m.scoreline}</span>
+                      )}
+                    </div>
+                    {m.contribution && (
+                      <div className="mt-0.5 text-xs font-semibold text-fenrix-volt">{m.contribution}</div>
+                    )}
+                  </div>
+                  {m.date && (
+                    <span className="shrink-0 text-[11px] tabular-nums text-zinc-500">
+                      {new Date(m.date).toLocaleDateString("en-GH", { month: "short", day: "numeric" })}
+                    </span>
+                  )}
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
     </div>

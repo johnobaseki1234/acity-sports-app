@@ -1,7 +1,7 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 
 export type TeamPayload = {
   name: string;
@@ -28,7 +28,9 @@ export async function saveTeam(
     return { ok: false, error: "Name, short name and slug are all required." };
   }
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const clean: TeamPayload = {
     ...payload,
     name: payload.name.trim(),
@@ -86,7 +88,11 @@ export async function saveTeam(
  * be archived instead (see archiveTeam below).
  */
 export async function deleteTeam(teamId: string): Promise<TeamActionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
+
+  const { data: team } = await supabase.from("teams").select("name").eq("id", teamId).maybeSingle();
 
   const { count } = await supabase
     .from("matches")
@@ -102,23 +108,30 @@ export async function deleteTeam(teamId: string): Promise<TeamActionResult> {
 
   const { error } = await supabase.from("teams").delete().eq("id", teamId);
   if (error) return { ok: false, error: error.message };
+  await auditLog(admin.ctx.userId, "team.delete", { type: "team", id: teamId, label: team?.name });
   revalidatePath("/", "layout");
   return { ok: true, teamId };
 }
 
 /** Hides a team from new-match/roster pickers without touching its history. */
 export async function archiveTeam(teamId: string): Promise<TeamActionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { error } = await supabase.from("teams").update({ is_active: false }).eq("id", teamId);
   if (error) return { ok: false, error: error.message };
+  await auditLog(admin.ctx.userId, "team.archive", { type: "team", id: teamId });
   revalidatePath("/", "layout");
   return { ok: true, teamId };
 }
 
 export async function unarchiveTeam(teamId: string): Promise<TeamActionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { error } = await supabase.from("teams").update({ is_active: true }).eq("id", teamId);
   if (error) return { ok: false, error: error.message };
+  await auditLog(admin.ctx.userId, "team.unarchive", { type: "team", id: teamId });
   revalidatePath("/", "layout");
   return { ok: true, teamId };
 }
@@ -146,7 +159,13 @@ export type ResetTeamResult =
  * set/point counters.
  */
 export async function resetTeam(teamId: string): Promise<ResetTeamResult> {
-  const supabase = await createClient();
+  // This voids every event a team ever produced across its whole history — the
+  // single most destructive per-team action. It must never rest on RLS alone.
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
+
+  const { data: team } = await supabase.from("teams").select("name").eq("id", teamId).maybeSingle();
 
   const { data: voided, error: voidError } = await supabase
     .from("match_events")
@@ -164,6 +183,13 @@ export async function resetTeam(teamId: string): Promise<ResetTeamResult> {
     .select("id");
   if (cancelError) return { ok: false, error: cancelError.message };
 
+  await auditLog(
+    admin.ctx.userId,
+    "team.reset",
+    { type: "team", id: teamId, label: team?.name },
+    { events_voided: voided?.length ?? 0, fixtures_cancelled: cancelled?.length ?? 0 }
+  );
+
   revalidatePath("/", "layout");
   return { ok: true, eventsVoided: voided?.length ?? 0, fixturesCancelled: cancelled?.length ?? 0 };
 }
@@ -176,12 +202,15 @@ export async function setTeamHidden(teamId: string, hidden: boolean): Promise<{ 
 
 /** Invalidates the team's existing coach link by swapping in a fresh token. */
 export async function rotateCoachToken(teamId: string): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   // Lives in the locked-down team_coach_tokens table (phase-w), not on teams
   // itself — only this admin-gated RPC can read or rotate it.
   const { data, error } = await supabase.rpc("admin_rotate_coach_token", { p_team_id: teamId });
 
   if (error) return { ok: false, error: error.message };
+  await auditLog(admin.ctx.userId, "team.rotate_coach_token", { type: "team", id: teamId });
   revalidatePath(`/admin/teams/${teamId}`);
   return { ok: true, token: data as string };
 }

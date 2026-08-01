@@ -1,8 +1,8 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import type { StaffRole } from "@/lib/supabase/types";
+import { checkAdmin } from "@/lib/auth/adminGuard";
 
 export type StaffResult = { ok: true } | { ok: false; error: string };
 
@@ -16,7 +16,9 @@ export async function addTeamStaff(input: {
   if (!name) return { ok: false, error: "Enter a name." };
   if (!input.teamId) return { ok: false, error: "Missing team." };
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   // Only one head coach per team — promoting a new one retires the previous.
   if (input.role === "head_coach") {
     await supabase
@@ -40,7 +42,9 @@ export async function addTeamStaff(input: {
 }
 
 export async function removeTeamStaff(staffId: string, teamId: string): Promise<StaffResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { error } = await supabase.from("team_staff").delete().eq("id", staffId);
   if (error) return { ok: false, error: error.message };
   revalidatePath(`/admin/teams/${teamId}`);
@@ -58,7 +62,9 @@ export async function setSquadRole(input: {
   teamId: string;
   role: "captain" | "vice_captain" | null;
 }): Promise<StaffResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
 
   if (input.role) {
     // A player can't be captain and vice-captain at once, and the role is

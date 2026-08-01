@@ -2,21 +2,47 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendPushToUsers } from "@/lib/notifications/push";
 import { formatPushKeyMoment } from "@/lib/notifications/formatter";
+import { authorizeMatchWriter, isUuid } from "@/lib/auth/matchAccess";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/**
+ * Anything below U+0020 (newlines, NUL, the C0 block) and U+007F is stripped
+ * out of free text that reaches a push body. A push notification renders on a
+ * lock screen, so a newline lets attacker-controlled text impersonate a second
+ * line of Fenrix's own copy.
+ */
+const SPACE = 0x20;
+const DEL = 0x7f;
+
+function sanitizeName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  let out = "";
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    out += code < SPACE || code === DEL ? " " : ch;
+  }
+  return out.replace(/\s+/g, " ").trim().slice(0, 60) || undefined;
+}
 
 /** Notifies fans following either team (and the scoring player, for goals)
  * of an in-game key moment: a football goal or a basketball quarter ending.
  * Called fire-and-forget from ScorerConsole right after the event/score is
- * committed — failures here should never block scoring. */
+ * committed — failures here should never block scoring.
+ *
+ * Gated: `playerName` lands verbatim in a push body delivered under Fenrix's
+ * name, so this route is restricted to the device scoring the match, and the
+ * name is still sanitized and length-clamped even then. */
 export async function POST(request: Request) {
-  const { matchId, eventType, playerId, playerName, quarterNumber } = await request.json();
-  if (!matchId || !eventType || !UUID_RE.test(matchId)) {
-    return NextResponse.json({ error: "matchId and eventType required" }, { status: 400 });
+  const { matchId, eventType, playerId, playerName, quarterNumber, scorerToken } = await request.json();
+  const access = await authorizeMatchWriter(matchId, scorerToken);
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+  if (typeof eventType !== "string" || eventType.length === 0 || eventType.length > 64) {
+    return NextResponse.json({ error: "eventType required" }, { status: 400 });
   }
   // playerId feeds a raw PostgREST `.or()` filter string below — only ever
   // interpolate it once it's confirmed to be a UUID, never the raw input.
-  const safePlayerId = typeof playerId === "string" && UUID_RE.test(playerId) ? playerId : null;
+  const safePlayerId = isUuid(playerId) ? playerId : null;
+  const safePlayerName = sanitizeName(playerName);
+  const safeQuarter = Number.isFinite(Number(quarterNumber)) ? Number(quarterNumber) : undefined;
 
   const supabase = createAdminClient();
   const { data: match } = await supabase
@@ -42,8 +68,8 @@ export async function POST(request: Request) {
     awayTeamName: awayTeam?.name ?? "Away",
     homeScore: match.home_score ?? 0,
     awayScore: match.away_score ?? 0,
-    playerName,
-    quarterNumber,
+    playerName: safePlayerName,
+    quarterNumber: safeQuarter,
   });
   if (!push) return NextResponse.json({ notified: 0 });
 

@@ -1,3 +1,15 @@
+-- ============================================================
+-- !! SUPERSEDED — DO NOT RUN AGAINST PRODUCTION !!
+--
+-- This file creates a `Dev write schools` policy with `using (true)` and
+-- grants schools writes to `anon`. That makes the schools table publicly
+-- writable by any visitor. It was a dev-mode unblock, never a production fix.
+--
+-- The production policy for schools lives in supabase/phase-f-auth-rls.sql
+-- (public read, admin write); supabase/phase-bm-production-hardening.sql
+-- revokes what this file grants.
+-- ============================================================
+
 -- VANGUARD — Fix schools table grants + RLS for dev mode
 -- Run in Supabase SQL Editor if adding universities from admin is blocked.
 -- Safe to re-run (idempotent).

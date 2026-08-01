@@ -1,8 +1,8 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 import type { TransferType } from "@/lib/supabase/types";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 
 export type TransferPayload = {
   player_id: string;
@@ -28,7 +28,9 @@ export async function logTransfer(payload: TransferPayload): Promise<TransferAct
   }
   if (!payload.transfer_date) return { ok: false, error: "Pick a transfer date." };
 
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { error } = await supabase.from("transfers").insert({
     player_id: payload.player_id,
     from_team_id: payload.from_team_id,
@@ -50,14 +52,17 @@ export async function logTransfer(payload: TransferPayload): Promise<TransferAct
     }
   }
 
+  await auditLog(admin.ctx.userId, "transfer.log", { type: "transfer", id: payload.player_id }, { to_team: payload.to_team_id, type_: payload.transfer_type });
   revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function deleteTransfer(id: string): Promise<TransferActionResult> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("transfers").delete().eq("id", id);
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { error } = await admin.ctx.supabase.from("transfers").delete().eq("id", id);
   if (error) return { ok: false, error: error.message };
+  await auditLog(admin.ctx.userId, "transfer.delete", { type: "transfer", id });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -66,7 +71,9 @@ export async function deleteTransfer(id: string): Promise<TransferActionResult> 
 
 /** League-office switch — closed = coach invite RPC refuses server-side too. */
 export async function setTransferWindow(open: boolean): Promise<TransferActionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { data, error } = await supabase
     .from("site_settings")
     .update({ transfer_window_open: open, updated_at: new Date().toISOString() })
@@ -74,6 +81,7 @@ export async function setTransferWindow(open: boolean): Promise<TransferActionRe
     .select("id");
   if (error) return { ok: false, error: error.message };
   if (!data || data.length === 0) return { ok: false, error: "Save didn't apply — re-login and try again." };
+  await auditLog(admin.ctx.userId, open ? "transfer_window.open" : "transfer_window.close", { type: "site_settings", id: "1" });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -83,7 +91,9 @@ export async function setRequestStatus(
   id: string,
   status: "approved_by_player" | "rejected"
 ): Promise<TransferActionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
   const { data, error } = await supabase
     .from("transfer_requests")
     .update({ status, updated_at: new Date().toISOString() })
@@ -92,6 +102,7 @@ export async function setRequestStatus(
     .select("id");
   if (error) return { ok: false, error: error.message };
   if (!data || data.length === 0) return { ok: false, error: "Request not found or already settled." };
+  await auditLog(admin.ctx.userId, "transfer_request.set_status", { type: "transfer_request", id }, { status });
   revalidatePath("/", "layout");
   return { ok: true };
 }
@@ -99,9 +110,11 @@ export async function setRequestStatus(
 /** Atomic completion: roster move + free-agency clear + ledger entry + stamp,
  *  all inside one SECURITY DEFINER function (single DB transaction). */
 export async function completeRequest(id: string): Promise<TransferActionResult> {
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("complete_transfer_request", { p_request_id: id });
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { error } = await admin.ctx.supabase.rpc("complete_transfer_request", { p_request_id: id });
   if (error) return { ok: false, error: error.message };
+  await auditLog(admin.ctx.userId, "transfer_request.complete", { type: "transfer_request", id });
   revalidatePath("/", "layout");
   return { ok: true };
 }

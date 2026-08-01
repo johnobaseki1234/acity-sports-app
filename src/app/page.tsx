@@ -54,22 +54,53 @@ async function getTodayBoard() {
   return { matches: [...liveMatches, ...todayMatches], liveCount: liveMatches.length, todayCount: todayMatches.length };
 }
 
+type Supa = Awaited<ReturnType<typeof createClient>>;
+
+/** Team + player names the news feed turns into links, bounded to the teams
+ *  actually competing right now. */
+async function getLinkDirectory(supabase: Supa): Promise<{ name: string; href: string }[]> {
+  const { data: liveSeasons } = await supabase
+    .from("seasons")
+    .select("id")
+    .eq("is_active", true);
+  const seasonIds = (liveSeasons ?? []).map((s) => s.id as string);
+  if (seasonIds.length === 0) return [];
+
+  const { data: seasonTeams } = await supabase
+    .from("season_teams")
+    .select("team_id")
+    .in("season_id", seasonIds);
+  const teamIds = [...new Set((seasonTeams ?? []).map((st) => st.team_id as string))];
+  if (teamIds.length === 0) return [];
+
+  const [{ data: teams }, { data: players }] = await Promise.all([
+    supabase.from("teams").select("name, slug").eq("is_active", true).in("id", teamIds),
+    supabase.from("players").select("id, name").eq("is_active", true).in("team_id", teamIds),
+  ]);
+
+  return [
+    ...(teams ?? []).map((t) => ({ name: t.name as string, href: `/team/${t.slug}` })),
+    ...(players ?? []).map((p) => ({ name: p.name as string, href: `/player/${p.id}` })),
+  ];
+}
+
 export default async function HomePage() {
   const supabase = await createClient();
-  const [board, news, { data: teams }, { data: players }, { data: settingsRaw }] = await Promise.all([
+  const [board, news, { data: settingsRaw }] = await Promise.all([
     getTodayBoard(),
     getNewsFeed(supabase),
-    supabase.from("teams").select("name, slug").eq("is_active", true),
-    supabase.from("players").select("id, name").eq("is_active", true),
     supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
   ]);
   const { matches, liveCount, todayCount } = board;
 
   // Entity directory — athlete/team names inside news copy become live links.
-  const directory = [
-    ...(teams ?? []).map((t) => ({ name: t.name as string, href: `/team/${t.slug}` })),
-    ...(players ?? []).map((p) => ({ name: p.name as string, href: `/player/${p.id}` })),
-  ];
+  //
+  // Scoped to teams competing in a currently-active season rather than every
+  // team and player ever stored. Home is the highest-traffic route in the app,
+  // and this list was two unbounded table reads on every render whose only job
+  // is link-ification of a handful of names. Archived squads from finished
+  // seasons were never going to be named in today's news anyway.
+  const directory = await getLinkDirectory(supabase);
 
   // Admin-controlled promo surfaces (phase-ac). Each renders nothing at all
   // when off, so an inactive promo never shifts the layout.

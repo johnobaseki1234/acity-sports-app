@@ -10,7 +10,6 @@ import {
   Medal,
   Newspaper,
   Radio,
-  Shirt,
   Table,
   TrendingUp,
   Trophy,

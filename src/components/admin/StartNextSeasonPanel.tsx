@@ -39,7 +39,7 @@ export function StartNextSeasonPanel({ seasonId, seasonName }: { seasonId: strin
         <>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
             Creates a new season with the same teams and the same shape of competitions (cup / Champions League,
-            etc.) as empty shells ready to be drawn. This season's results stay exactly where they are — nothing is
+            etc.) as empty shells ready to be drawn. This season&apos;s results stay exactly where they are — nothing is
             deleted or moved.
           </p>
           <button onClick={() => setOpen(true)} className="btn-secondary gap-2">
@@ -52,7 +52,7 @@ export function StartNextSeasonPanel({ seasonId, seasonName }: { seasonId: strin
             <label className="label">New season name</label>
             <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. AFA Season 2" />
             <p className="text-[11px] text-zinc-500 mt-1">
-              Just a suggestion — call it whatever you like, it doesn't have to be sequential.
+              Just a suggestion — call it whatever you like, it doesn&apos;t have to be sequential.
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-3">

@@ -57,6 +57,9 @@ export default async function ScoreTokenPage({ params }: { params: Promise<{ tok
         homePlayers={homePlayers ?? []}
         awayPlayers={awayPlayers ?? []}
         role={role}
+        // Without this the console rendered but every write silently failed:
+        // a token device has no auth session for the RLS policies to key off.
+        scorerToken={token}
       />
     );
   }

@@ -1,7 +1,7 @@
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
+import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 
 export type MatchActionResult = { ok: true } | { ok: false; error: string };
 
@@ -15,11 +15,13 @@ export type MatchActionResult = { ok: true } | { ok: false; error: string };
  * fixtures, standings, brackets, and series wherever it was counted.
  */
 export async function deleteMatchCompletely(matchId: string): Promise<MatchActionResult> {
-  const supabase = await createClient();
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  const { supabase } = admin.ctx;
 
   const { data: match } = await supabase
     .from("matches")
-    .select("id, season_id")
+    .select("id, season_id, home_team:teams!matches_home_team_id_fkey(short_name), away_team:teams!matches_away_team_id_fkey(short_name)")
     .eq("id", matchId)
     .maybeSingle();
   if (!match) return { ok: false, error: "Match not found." };
@@ -32,6 +34,10 @@ export async function deleteMatchCompletely(matchId: string): Promise<MatchActio
 
   const { error: matchError } = await supabase.from("matches").delete().eq("id", matchId);
   if (matchError) return { ok: false, error: matchError.message };
+
+  const home = (match.home_team as unknown as { short_name?: string } | null)?.short_name ?? "?";
+  const away = (match.away_team as unknown as { short_name?: string } | null)?.short_name ?? "?";
+  await auditLog(admin.ctx.userId, "match.delete", { type: "match", id: matchId, label: `${home} vs ${away}` }, { season_id: match.season_id });
 
   revalidatePath("/admin/matches", "layout");
   revalidatePath("/fixtures", "layout");

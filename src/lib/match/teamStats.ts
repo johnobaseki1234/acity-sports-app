@@ -470,3 +470,145 @@ export function buildBasketballStatGroups(input: {
 
   return groups;
 }
+
+// ── Volleyball ──────────────────────────────────────────────────────────────
+
+/**
+ * Team comparison for volleyball, derived from the same terminal-action ledger
+ * the dedicated console writes and `lib/volleyball/stats.ts` already reads.
+ *
+ * Until now the volleyball Match Centre rendered exactly two rows (Points and
+ * Blocks) while the console was faithfully recording kills, aces, digs, block
+ * assists and every error class — the data existed and simply had nowhere to
+ * surface. This is that surface.
+ *
+ * Efficiency figures carry the same caveat documented on the stats library:
+ * Fenrix logs rally-ending touches, not every contact, so hitting % is
+ * (kills − attack errors) / (kills + attack errors) rather than over all
+ * attempts. That reads slightly high against full DataVolley and is labelled
+ * as terminal-only rather than quietly presented as the standard metric.
+ */
+export function buildVolleyballStatGroups(input: {
+  events: MatchEvent[];
+  homeRoster: Player[];
+  awayRoster: Player[];
+  homeTeamId?: string;
+  awayTeamId?: string;
+  match?: Match;
+}): TeamStatGroup[] {
+  const { events, homeTeamId, awayTeamId, match } = input;
+
+  const count = (teamId: string | undefined, types: readonly string[]) =>
+    countTeamEvents(events, teamId, types);
+
+  const side = (teamId: string | undefined) => {
+    const kills = count(teamId, ["kill"]);
+    const aces = count(teamId, ["ace"]);
+    const blocks = count(teamId, ["block"]);
+    const attackErrors = count(teamId, ["attack_error"]);
+    const serviceErrors = count(teamId, ["service_error"]);
+    const receptionErrors = count(teamId, ["reception_error"]);
+    const handlingErrors = count(teamId, [
+      "ball_handling_error",
+      "net_fault",
+      "foot_fault",
+      "double_contact",
+    ]);
+    const attempts = kills + attackErrors;
+    const serves = aces + serviceErrors;
+    return {
+      kills,
+      aces,
+      blocks,
+      blockAssists: count(teamId, ["block_assist"]),
+      digs: count(teamId, ["dig"]),
+      assists: count(teamId, ["assist"]),
+      attackErrors,
+      serviceErrors,
+      receptionErrors,
+      handlingErrors,
+      // Attack points are the three ways a rally is won outright.
+      attackPoints: kills + aces + blocks,
+      hittingPct: attempts > 0 ? ((kills - attackErrors) / attempts) * 100 : null,
+      servePct: serves > 0 ? (aces / serves) * 100 : null,
+      totalErrors: attackErrors + serviceErrors + receptionErrors + handlingErrors,
+    };
+  };
+
+  const h = side(homeTeamId);
+  const a = side(awayTeamId);
+
+  // Sets won live on the match row (the score trigger short-circuits for
+  // volleyball), so the scoreboard stays authoritative for them.
+  const homeSets = match?.home_score ?? null;
+  const awaySets = match?.away_score ?? null;
+
+  return [
+    {
+      title: "Match",
+      rows: [
+        { label: "Sets Won", home: homeSets, away: awaySets },
+        { label: "Points Won on Attack", home: h.attackPoints, away: a.attackPoints },
+      ],
+    },
+    {
+      title: "Attack",
+      rows: [
+        { label: "Kills", home: h.kills, away: a.kills },
+        { label: "Attack Errors", home: h.attackErrors, away: a.attackErrors, invert: true },
+        {
+          label: "Hitting % (terminal)",
+          home: h.hittingPct,
+          away: a.hittingPct,
+          format: "pct",
+          homeDetail: `${h.kills}K / ${h.attackErrors}E`,
+          awayDetail: `${a.kills}K / ${a.attackErrors}E`,
+        },
+        {
+          label: "Total Attempts",
+          home: null,
+          away: null,
+          todo: "Only rally-ending touches are logged, so non-terminal attacks aren't counted.",
+        },
+      ],
+    },
+    {
+      title: "Serve & Receive",
+      rows: [
+        { label: "Aces", home: h.aces, away: a.aces },
+        { label: "Service Errors", home: h.serviceErrors, away: a.serviceErrors, invert: true },
+        {
+          label: "Serve % (terminal)",
+          home: h.servePct,
+          away: a.servePct,
+          format: "pct",
+          homeDetail: `${h.aces} ace / ${h.serviceErrors} err`,
+          awayDetail: `${a.aces} ace / ${a.serviceErrors} err`,
+        },
+        { label: "Reception Errors", home: h.receptionErrors, away: a.receptionErrors, invert: true },
+        {
+          label: "Reception Grade",
+          home: null,
+          away: null,
+          todo: "Passes aren't graded 0–3 by the console, only errors are recorded.",
+        },
+      ],
+    },
+    {
+      title: "Block & Defence",
+      rows: [
+        { label: "Blocks", home: h.blocks, away: a.blocks },
+        { label: "Block Assists", home: h.blockAssists, away: a.blockAssists },
+        { label: "Digs", home: h.digs, away: a.digs },
+        { label: "Set Assists", home: h.assists, away: a.assists },
+      ],
+    },
+    {
+      title: "Errors",
+      rows: [
+        { label: "Handling / Net / Foot Faults", home: h.handlingErrors, away: a.handlingErrors, invert: true },
+        { label: "Total Errors", home: h.totalErrors, away: a.totalErrors, invert: true },
+      ],
+    },
+  ];
+}

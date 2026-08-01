@@ -24,6 +24,10 @@ type Props = {
   homePlayers: Player[];
   awayPlayers: Player[];
   role?: ScorerRole;
+  /** Present only for an anonymous /score/[token] session. Forwarded to the
+   *  service-role notification routes, which have no session cookie to check
+   *  on that path and authorize against the token instead. */
+  scorerToken?: string;
 };
 
 type Selected = { side: Side; player: Player } | null;
@@ -38,9 +42,89 @@ const SKILL_ORDER = [
   "net_fault", "foot_fault", "double_contact",
 ];
 
-export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayers, awayPlayers, role = "full" }: Props) {
+export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayers, awayPlayers, role = "full", scorerToken }: Props) {
   const router = useRouter();
   const supabase = createClient();
+
+  /** Identifies this device to the service-role notification routes. */
+  const notifyTarget = useMemo(
+    () => ({ matchId: initialMatch.id, scorerToken }),
+    [initialMatch.id, scorerToken]
+  );
+
+  // ── Token-mode write path ────────────────────────────────────────────────
+  // Mirrors ScorerConsole exactly. An anonymous /score/[token] device never
+  // gets a Supabase auth session, so every RLS policy gating writes here
+  // (can_score_match, which reads auth.uid()) can only ever evaluate false for
+  // it. Before this, the token page happily RENDERED this console for a
+  // volleyball match and then failed every single write — a courtside
+  // volunteer could tap through a whole set and record nothing.
+  //
+  // These three helpers are the only mutating calls in this console; each
+  // branches to the matching scorer_token_* RPC when a token is present and
+  // otherwise falls through to the identical authenticated table write.
+  const insertMatchEvent = useCallback(
+    async (payload: {
+      match_id: string;
+      event_type: string;
+      team_id: string | null;
+      player_id?: string | null;
+      period: number;
+      details?: Record<string, unknown> | null;
+    }) => {
+      if (scorerToken) {
+        const { data, error } = await supabase.rpc("scorer_token_insert_event", {
+          p_token: scorerToken,
+          p_event_type: payload.event_type,
+          p_team_id: payload.team_id,
+          p_player_id: payload.player_id ?? null,
+          p_assist_player_id: null,
+          p_period: payload.period,
+          p_match_minute: null,
+          p_details: payload.details ?? null,
+        });
+        if (error || !data) return { data: null, error };
+        // Reads are public, so enriching needs no token.
+        return supabase
+          .from("match_events")
+          .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
+          .eq("id", (data as { id: string }).id)
+          .single();
+      }
+      return supabase
+        .from("match_events")
+        .insert(payload)
+        .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
+        .single();
+    },
+    [scorerToken, supabase]
+  );
+
+  const patchMatch = useCallback(
+    async (patch: Record<string, unknown>) => {
+      if (scorerToken) {
+        return supabase.rpc("scorer_token_update_match", { p_token: scorerToken, p_patch: patch });
+      }
+      return supabase.from("matches").update(patch).eq("id", initialMatch.id);
+    },
+    [scorerToken, supabase, initialMatch.id]
+  );
+
+  const setVoided = useCallback(
+    async (id: string, voided: boolean) => {
+      if (scorerToken) {
+        return supabase.rpc(voided ? "scorer_token_void_event" : "scorer_token_restore_event", {
+          p_token: scorerToken,
+          p_event_id: id,
+        });
+      }
+      return supabase
+        .from("match_events")
+        .update({ voided_at: voided ? new Date().toISOString() : null })
+        .eq("id", id);
+    },
+    [scorerToken, supabase]
+  );
 
   const showControls = role === "full" || role === "official";
   const canScoreHome = role === "full" || role === "home";
@@ -175,10 +259,10 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
     };
     setEvents((prev) => [optimistic, ...prev]);
 
-    const { data: inserted, error } = await supabase.from("match_events").insert({
+    const { data: inserted, error } = await insertMatchEvent({
       match_id: match.id, event_type: eventType, team_id: teamId(side), player_id: player?.id ?? null,
       period: currentSet, details: Object.keys(details).length ? details : null,
-    }).select("*, player:players!match_events_player_id_fkey(*), team:teams(*)").single();
+    });
 
     if (error || !inserted) {
       setEvents((prev) => prev.filter((e) => e.id !== tempId));
@@ -191,7 +275,7 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
       return without.some((e) => e.id === inserted.id) ? without : [inserted as MatchEvent, ...without];
     });
     setSaving(false);
-  }, [match, currentSet, supabase, flashToast]);
+  }, [match, currentSet, insertMatchEvent, flashToast]);
 
   // A rally resolved via a skill/error tied to the selected player. Every
   // right-panel action attributes to the selected player, so a selection is
@@ -217,12 +301,12 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
   // ── Undo / Redo (ledger void / restore) ─────────────────────
   async function voidEvent(id: string) {
     setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, voided_at: new Date().toISOString() } : e)));
-    const { error } = await supabase.from("match_events").update({ voided_at: new Date().toISOString() }).eq("id", id);
+    const { error } = await setVoided(id, true);
     if (error) { setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, voided_at: null } : e))); flashToast("error", `Void failed: ${error.message}`); }
   }
   async function restoreEvent(id: string) {
     setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, voided_at: null } : e)));
-    const { error } = await supabase.from("match_events").update({ voided_at: null }).eq("id", id);
+    const { error } = await setVoided(id, false);
     if (error) { setEvents((prev) => prev.map((e) => (e.id === id ? { ...e, voided_at: new Date().toISOString() } : e))); flashToast("error", `Restore failed: ${error.message}`); }
   }
   async function undoLast() {
@@ -241,13 +325,13 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
     setSaving(true);
     const firstSet = match.status === "scheduled";
     if (firstSet) {
-      await supabase.from("matches").update({
+      await patchMatch({
         status: "live", current_period: 1, started_at: new Date().toISOString(),
         period_start_time: new Date().toISOString(), clock_running: true,
-      }).eq("id", match.id);
-      notifyMatchStarted(match.id);
+      });
+      notifyMatchStarted(notifyTarget);
     }
-    await supabase.from("match_events").insert({
+    await insertMatchEvent({
       match_id: match.id, event_type: "set_start", team_id: match.home_team_id,
       period: firstSet ? 1 : currentSet, details: { lineup: newLineup },
     });
@@ -265,16 +349,16 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
     const awaySets = [...((match.away_sets ?? []) as number[]), setScore.away];
     const over = matchWinner(newHome, newAway) !== null || currentSet >= MAX_SETS;
 
-    await supabase.from("match_events").insert({ match_id: match.id, event_type: "set_end", team_id: match.home_team_id, period: currentSet });
-    await supabase.from("matches").update({
+    await insertMatchEvent({ match_id: match.id, event_type: "set_end", team_id: match.home_team_id, period: currentSet });
+    await patchMatch({
       status: over ? "finished" : "halftime", clock_running: false,
       home_score: newHome, away_score: newAway, home_sets: homeSets, away_sets: awaySets,
       ...(over ? { finished_at: new Date().toISOString() } : {}),
-    }).eq("id", match.id);
+    });
 
     if (over) {
-      await supabase.from("match_events").insert({ match_id: match.id, event_type: "match_end", team_id: match.home_team_id, period: currentSet });
-      notifyMatchEnded(match.id);
+      await insertMatchEvent({ match_id: match.id, event_type: "match_end", team_id: match.home_team_id, period: currentSet });
+      notifyMatchEnded(notifyTarget);
       router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
     }
     setSaving(false);
@@ -282,18 +366,18 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
 
   async function startNextSet() {
     setSaving(true);
-    await supabase.from("matches").update({
+    await patchMatch({
       status: "live", current_period: currentSet + 1, period_start_time: new Date().toISOString(), clock_running: true,
-    }).eq("id", match.id);
+    });
     setSaving(false);
   }
 
   async function endMatchManual() {
     if (!confirm("End the match now? This finalizes the result.")) return;
     setSaving(true);
-    await supabase.from("matches").update({ status: "finished", clock_running: false, finished_at: new Date().toISOString() }).eq("id", match.id);
-    await supabase.from("match_events").insert({ match_id: match.id, event_type: "match_end", team_id: match.home_team_id, period: currentSet });
-    notifyMatchEnded(match.id);
+    await patchMatch({ status: "finished", clock_running: false, finished_at: new Date().toISOString() });
+    await insertMatchEvent({ match_id: match.id, event_type: "match_end", team_id: match.home_team_id, period: currentSet });
+    notifyMatchEnded(notifyTarget);
     router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
     setSaving(false);
   }
@@ -684,7 +768,7 @@ function ConfirmDialog({ title, onCancel, onConfirm }: { title: string; onCancel
   );
 }
 
-function SubstitutionDialog({ side, onCourt, players, teamName, onCancel, onConfirm }: {
+function SubstitutionDialog({ side: _side, onCourt, players, teamName, onCancel, onConfirm }: {
   side: Side; onCourt: string[]; players: Player[]; teamName: string; onCancel: () => void; onConfirm: (out: Player, inn: Player) => void;
 }) {
   const byId = new Map(players.map((p) => [p.id, p]));
