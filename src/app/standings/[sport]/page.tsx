@@ -416,7 +416,7 @@ function BasketballStandingsTable({
                 <td className="px-2 py-1.5 text-center tabular-nums text-sm font-black text-white">{row.won}</td>
                 <td className="px-2 py-1.5 text-center tabular-nums text-sm font-bold text-zinc-400">{row.lost}</td>
                 <td className="px-2 py-1.5 text-center tabular-nums text-xs font-black text-fenrix-volt">
-                  .{Math.round(row.winPct * 1000).toString().padStart(3, "0")}
+                  {formatWinPct(row.winPct)}
                 </td>
                 <td className="px-2 py-1.5 text-center tabular-nums text-xs text-zinc-400">
                   {row.gamesBehind === 0 ? "—" : row.gamesBehind.toFixed(1)}
@@ -551,6 +551,12 @@ function PageHeader({
       />
     </div>
   );
+}
+
+/** Basketball convention: "1.000" for undefeated, otherwise a leading-dot triplet like ".600". */
+function formatWinPct(winPct: number): string {
+  const digits = Math.round(winPct * 1000).toString().padStart(3, "0");
+  return winPct >= 1 ? "1.000" : `.${digits}`;
 }
 
 function FormBlock({ result, latest }: { result: FormResult; latest?: boolean }) {

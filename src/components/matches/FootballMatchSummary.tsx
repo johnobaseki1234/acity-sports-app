@@ -12,6 +12,8 @@ import {
   footballPeriodLabel,
   type ShootoutKick,
 } from "@/lib/football/matchPhases";
+import { computeMomentum, hasMomentum } from "@/lib/match/momentum";
+import { MomentumFlow } from "./MomentumFlow";
 import { ComparisonShell, Block, ReportRow } from "./StatComparison";
 
 /**
@@ -65,6 +67,16 @@ export function FootballMatchSummary({
     [events, match.home_team_id, match.away_team_id, sport.scoring_rules]
   );
   const extraTime = useMemo(() => hasExtraTime(events), [events]);
+  const momentum = useMemo(
+    () =>
+      computeMomentum({
+        events,
+        sport,
+        homeTeamId: match.home_team_id,
+        awayTeamId: match.away_team_id,
+      }),
+    [events, sport, match.home_team_id, match.away_team_id]
+  );
   const shootout = useMemo(
     () => buildShootout(events, match.home_team_id, match.away_team_id),
     [events, match.home_team_id, match.away_team_id]
@@ -115,6 +127,17 @@ export function FootballMatchSummary({
             </p>
           )}
         </Block>
+
+        {/* ── Momentum / run of play ───────────────────────────────── */}
+        {hasMomentum(momentum) && (
+          <Block title="Momentum">
+            <MomentumFlow
+              momentum={momentum}
+              homeShort={homeTeam?.short_name ?? "Home"}
+              awayShort={awayTeam?.short_name ?? "Away"}
+            />
+          </Block>
+        )}
 
         {/* ── Penalty shootout ─────────────────────────────────────── */}
         {shootout && (

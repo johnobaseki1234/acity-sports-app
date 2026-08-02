@@ -62,63 +62,132 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
   const isLive = match.status === "live" || match.status === "halftime";
 
   const lineupRefetch = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // "connected" | "reconnecting" | "offline" — surfaced to fans so a dropped
+  // socket on a flaky mobile connection reads as "reconnecting", not a frozen
+  // scoreboard. Realtime does not backfill missed events, so every successful
+  // reconnect triggers a full resync rather than trusting the gap is empty.
+  const [connectionState, setConnectionState] = useState<"connected" | "reconnecting" | "offline">("connected");
 
   useEffect(() => {
-    const channel = supabase
-      .channel(`match-view-${match.id}`)
-      .on("postgres_changes", {
-        event: "UPDATE", schema: "public", table: "matches", filter: `id=eq.${match.id}`,
-      }, (payload) => setMatch((prev) => ({ ...prev, ...payload.new })))
-      .on("postgres_changes", {
-        event: "INSERT", schema: "public", table: "match_events", filter: `match_id=eq.${match.id}`,
-      }, async (payload) => {
-        const { data } = await supabase
+    let cancelled = false;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+    let reconnectAttempt = 0;
+
+    async function resync() {
+      const [{ data: freshMatch }, { data: freshEvents }, { data: freshLineups }] = await Promise.all([
+        supabase.from("matches").select("*").eq("id", match.id).single(),
+        supabase
           .from("match_events")
           .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
-          .eq("id", payload.new.id)
-          .single();
-        if (data) setEvents((prev) =>
-          prev.some((e) => e.id === data.id) ? prev : [data as MatchEvent, ...prev]
-        );
-      })
-      // Void / re-attribution edits arrive as UPDATEs — refresh the row in place
-      // so the timeline and derived box scores stay in sync with the ledger.
-      .on("postgres_changes", {
-        event: "UPDATE", schema: "public", table: "match_events", filter: `match_id=eq.${match.id}`,
-      }, async (payload) => {
-        const { data } = await supabase
-          .from("match_events")
-          .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
-          .eq("id", payload.new.id)
-          .single();
-        if (data) setEvents((prev) => prev.map((e) => (e.id === data.id ? (data as MatchEvent) : e)));
-      })
-      .on("postgres_changes", {
-        event: "DELETE", schema: "public", table: "match_events",
-      }, (payload) => {
-        setEvents((prev) => prev.filter((e) => e.id !== payload.old.id));
-      })
-      // Lineup submissions are replace-all writes (delete + insert burst), so a
-      // debounced refetch of the submitted set is simpler and safer than
-      // patching rows one by one.
-      .on("postgres_changes", {
-        event: "*", schema: "public", table: "match_lineups", filter: `match_id=eq.${match.id}`,
-      }, () => {
-        if (lineupRefetch.current) clearTimeout(lineupRefetch.current);
-        lineupRefetch.current = setTimeout(async () => {
+          .eq("match_id", match.id)
+          .order("created_at", { ascending: false }),
+        supabase
+          .from("match_lineups")
+          .select("*, player:players(*)")
+          .eq("match_id", match.id)
+          .not("submitted_at", "is", null),
+      ]);
+      if (cancelled) return;
+      if (freshMatch) setMatch((prev) => ({ ...prev, ...freshMatch }));
+      if (freshEvents) setEvents(freshEvents as MatchEvent[]);
+      if (freshLineups) setLineups(freshLineups as MatchLineup[]);
+    }
+
+    function scheduleReconnect() {
+      if (reconnectTimer || cancelled) return;
+      reconnectAttempt += 1;
+      // 1s, 2s, 4s, 8s, ... capped at 30s — avoids hammering Supabase while a
+      // phone's signal is genuinely gone, but recovers fast once it's back.
+      const delay = Math.min(30000, 1000 * 2 ** (reconnectAttempt - 1));
+      setConnectionState(reconnectAttempt >= 3 ? "offline" : "reconnecting");
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        if (cancelled) return;
+        if (channel) supabase.removeChannel(channel);
+        subscribe();
+      }, delay);
+    }
+
+    function subscribe() {
+      channel = supabase
+        .channel(`match-view-${match.id}`)
+        .on("postgres_changes", {
+          event: "UPDATE", schema: "public", table: "matches", filter: `id=eq.${match.id}`,
+        }, (payload) => setMatch((prev) => ({ ...prev, ...payload.new })))
+        .on("postgres_changes", {
+          event: "INSERT", schema: "public", table: "match_events", filter: `match_id=eq.${match.id}`,
+        }, async (payload) => {
           const { data } = await supabase
-            .from("match_lineups")
-            .select("*, player:players(*)")
-            .eq("match_id", match.id)
-            .not("submitted_at", "is", null);
-          if (data) setLineups(data as MatchLineup[]);
-        }, 400);
-      })
-      .subscribe();
+            .from("match_events")
+            .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
+            .eq("id", payload.new.id)
+            .single();
+          if (data) setEvents((prev) =>
+            prev.some((e) => e.id === data.id) ? prev : [data as MatchEvent, ...prev]
+          );
+        })
+        // Void / re-attribution edits arrive as UPDATEs — refresh the row in place
+        // so the timeline and derived box scores stay in sync with the ledger.
+        .on("postgres_changes", {
+          event: "UPDATE", schema: "public", table: "match_events", filter: `match_id=eq.${match.id}`,
+        }, async (payload) => {
+          const { data } = await supabase
+            .from("match_events")
+            .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
+            .eq("id", payload.new.id)
+            .single();
+          if (data) setEvents((prev) => prev.map((e) => (e.id === data.id ? (data as MatchEvent) : e)));
+        })
+        .on("postgres_changes", {
+          event: "DELETE", schema: "public", table: "match_events",
+        }, (payload) => {
+          setEvents((prev) => prev.filter((e) => e.id !== payload.old.id));
+        })
+        // Lineup submissions are replace-all writes (delete + insert burst), so a
+        // debounced refetch of the submitted set is simpler and safer than
+        // patching rows one by one.
+        .on("postgres_changes", {
+          event: "*", schema: "public", table: "match_lineups", filter: `match_id=eq.${match.id}`,
+        }, () => {
+          if (lineupRefetch.current) clearTimeout(lineupRefetch.current);
+          lineupRefetch.current = setTimeout(async () => {
+            const { data } = await supabase
+              .from("match_lineups")
+              .select("*, player:players(*)")
+              .eq("match_id", match.id)
+              .not("submitted_at", "is", null);
+            if (data) setLineups(data as MatchLineup[]);
+          }, 400);
+        })
+        .subscribe((status) => {
+          if (cancelled) return;
+          if (status === "SUBSCRIBED") {
+            const wasDown = reconnectAttempt > 0;
+            reconnectAttempt = 0;
+            setConnectionState("connected");
+            if (wasDown) resync();
+          } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+            scheduleReconnect();
+          }
+        });
+    }
+
+    subscribe();
+
+    // A backgrounded tab's socket can die silently — force a resync the
+    // moment a fan comes back rather than trusting a stale scoreboard.
+    function handleVisibility() {
+      if (document.visibilityState === "visible") resync();
+    }
+    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
+      cancelled = true;
       if (lineupRefetch.current) clearTimeout(lineupRefetch.current);
-      supabase.removeChannel(channel);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if (channel) supabase.removeChannel(channel);
     };
   }, [match.id]);
 
@@ -188,6 +257,20 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         label="Back"
         className="fx-tap inline-flex items-center gap-1 rounded-lg px-2 py-1 -mx-2 text-sm font-bold text-zinc-400 hover:text-fenrix-volt"
       />
+
+      {/* Live socket dropped — say so rather than let the scoreboard go
+          silently stale, which is the worst failure mode for a live product. */}
+      {isLive && connectionState !== "connected" && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-400"
+        >
+          <span className="h-2 w-2 rounded-full bg-amber-400 animate-pulse" aria-hidden="true" />
+          {connectionState === "offline"
+            ? "Connection lost — retrying… scores may be behind"
+            : "Reconnecting…"}
+        </div>
+      )}
 
       {/* ESPN-style fixed score strip + segmented tabs.
           Presentation lives in MatchHeader; this file owns data only. */}
@@ -274,23 +357,6 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
 
       {tab === "feed" && (
         <>
-          {periodScores.length > 0 && (
-            <div className="fx-surface p-4">
-              <p className="fx-label mb-2">
-                {sport?.slug === "volleyball" ? "By Set" : "By Quarter"}
-              </p>
-              <div className="flex justify-center gap-2 flex-wrap">
-                {periodScores.map((q) => (
-                  <div key={q.period} className="flex items-center gap-2 rounded-lg bg-white/5 border border-[color:var(--fenrix-line)] px-3 py-1.5">
-                    <span className="fx-label-sm">{q.label}</span>
-                    <span aria-hidden className="fx-dot" />
-                    <span className="text-sm font-bold tabular-nums text-zinc-200">{q.home}–{q.away}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
           {/* Play-by-play — chronological, with running score variance */}
           {playByPlay.length > 0 && (
             <div className="fx-surface p-4">
@@ -360,6 +426,9 @@ const PublicEventRow = memo(function PublicEventRow({
   }
 
   const isScoring = scoreValueFor(sport, event.event_type) > 0;
+  // Red-tagged event types are cards/ejections in every sport's config today —
+  // a real severity signal already assigned by the sport, not invented here.
+  const isCritical = !isScoring && config?.color === "red";
 
   // Dark-only tokens. The previous map shipped light-mode pairs (bg-green-50,
   // text-green-700) that rendered as near-white chips before hydration, and
@@ -372,17 +441,35 @@ const PublicEventRow = memo(function PublicEventRow({
     gray: "bg-white/5 text-zinc-400",
   };
 
+  // Three real weights, not three arbitrary ones: a scoring play and a
+  // card/ejection are already flagged as such by the sport config — this only
+  // makes that existing signal visible instead of flattening every row to the
+  // same size (Red Pen: "a winning goal and a throw-in read identically").
+  const chipSize = isScoring ? "h-9 w-9 sm:h-10 sm:w-10" : isCritical ? "h-8 w-8" : "h-7 w-7";
+  const iconSize = isScoring ? "h-4 w-4 sm:h-5 sm:w-5" : "h-3.5 w-3.5";
+  const labelClass = isScoring
+    ? "font-black text-white text-[15px]"
+    : isCritical
+      ? "font-black text-fenrix-crimson"
+      : "font-bold text-zinc-100";
+  const rowWash = isScoring
+    ? "bg-fenrix-volt/[0.05] rounded-xl px-2.5 -mx-2.5 border-b-0"
+    : isCritical
+      ? "bg-fenrix-crimson/[0.05] rounded-xl px-2.5 -mx-2.5 border-b-0"
+      : "";
+
   return (
     <div
       title={formatPlayByPlayLine(event, sport)}
-      className="flex items-center gap-3 py-2 border-b border-[color:var(--fenrix-line)] last:border-0"
+      className={`flex items-center gap-3 ${isScoring ? "py-3" : isCritical ? "py-2.5" : "py-2"} border-b border-[color:var(--fenrix-line)] last:border-0 ${rowWash}`}
     >
-      {/* Boxy chip, matching every other icon affordance in the app. */}
-      <span className={`grid place-items-center h-7 w-7 rounded-lg shrink-0 ${colorMap[config?.color ?? "gray"]}`}>
-        <EventIcon type={event.event_type} className="h-3.5 w-3.5" />
+      {/* Boxy chip, matching every other icon affordance in the app — sized by
+          the same severity tier as the rest of the row. */}
+      <span className={`grid place-items-center rounded-lg shrink-0 ${chipSize} ${colorMap[config?.color ?? "gray"]}`}>
+        <EventIcon type={event.event_type} className={iconSize} />
       </span>
       <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-        <span className="font-bold text-zinc-100">{config?.label ?? humanizeEventType(event.event_type)}</span>
+        <span className={labelClass}>{config?.label ?? humanizeEventType(event.event_type)}</span>
         {event.player && (
           <>
             <span aria-hidden className="fx-dot" />
@@ -403,7 +490,7 @@ const PublicEventRow = memo(function PublicEventRow({
         <span className="fx-meta">({event.team?.short_name})</span>
       </div>
       {isScoring && runningScore && (
-        <span className="shrink-0 text-xs font-black tabular-nums text-fenrix-volt">
+        <span className="shrink-0 text-sm font-black tabular-nums text-fenrix-volt">
           {runningScore.home}–{runningScore.away}
         </span>
       )}

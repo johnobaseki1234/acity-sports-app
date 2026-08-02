@@ -4,7 +4,7 @@ import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import { uploadImage } from "@/lib/storage/uploadImage";
+import { MediaUpload } from "@/components/admin/MediaUpload";
 import { SportIcon } from "@/components/ui/SportIcon";
 import type { Player, Team } from "@/lib/supabase/types";
 
@@ -43,13 +43,11 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
     is_active: player?.is_active ?? true,
     is_free_agent: player?.is_free_agent ?? false,
   });
-  const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
   const teamsForSport = teams.filter((t) => teamSportMap[t.id] === selectedSport);
   const positions = SPORT_POSITIONS[selectedSport] ?? [];
-  const photoPreview = photoFile ? URL.createObjectURL(photoFile) : form.photo_url;
 
   function set(field: string, value: string | boolean) {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -68,14 +66,13 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
         setSaving(false);
         return;
       }
-      const photoUrl = photoFile ? await uploadImage(photoFile, "player-photos") : form.photo_url || null;
       const payload: Record<string, unknown> = {
         team_id: form.team_id,
         name: form.name.trim(),
         jersey_number: jersey,
         position: form.position.trim() || null,
         secondary_position: form.secondary_position.trim() || null,
-        photo_url: photoUrl,
+        photo_url: form.photo_url || null,
         is_active: form.is_active,
         is_free_agent: form.is_free_agent,
       };
@@ -125,12 +122,11 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
           <label className="label">Full Name</label>
           <input className="input" value={form.name} onChange={(e) => set("name", e.target.value)} required />
         </div>
-        <PlayerPhotoField
-          previewUrl={photoPreview}
-          playerName={form.name}
-          onFileChange={setPhotoFile}
-          photoUrl={form.photo_url}
-          onPhotoUrlChange={(value) => set("photo_url", value)}
+        <MediaUpload
+          folder="players"
+          currentUrl={form.photo_url}
+          onUpload={(url) => set("photo_url", url)}
+          label="Player Photo"
         />
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -265,12 +261,11 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
               <label className="label">Full Name</label>
               <input className="input" value={form.name} onChange={(e) => set("name", e.target.value)} autoFocus required />
             </div>
-            <PlayerPhotoField
-              previewUrl={photoPreview}
-              playerName={form.name}
-              onFileChange={setPhotoFile}
-              photoUrl={form.photo_url}
-              onPhotoUrlChange={(value) => set("photo_url", value)}
+            <MediaUpload
+              folder="players"
+              currentUrl={form.photo_url}
+              onUpload={(url) => set("photo_url", url)}
+              label="Player Photo"
             />
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -297,49 +292,6 @@ export function PlayerForm({ player, teams, sports, teamSportMap }: Props) {
             </div>
           </form>
         )}
-      </div>
-    </div>
-  );
-}
-
-function PlayerPhotoField({
-  previewUrl,
-  playerName,
-  onFileChange,
-  photoUrl,
-  onPhotoUrlChange,
-}: {
-  previewUrl: string;
-  playerName: string;
-  onFileChange: (file: File | null) => void;
-  photoUrl: string;
-  onPhotoUrlChange: (value: string) => void;
-}) {
-  return (
-    <div>
-      <label className="label">Player Photo</label>
-      <div className="flex items-center gap-3">
-        <div className="w-16 h-16 rounded-full border border-white/10 bg-white/5 overflow-hidden flex items-center justify-center text-xs font-bold text-zinc-500">
-          {previewUrl ? (
-            <img src={previewUrl} alt="" className="w-full h-full object-cover" />
-          ) : (
-            playerName.slice(0, 2).toUpperCase() || "Photo"
-          )}
-        </div>
-        <div className="flex-1 space-y-2">
-          <input
-            type="file"
-            accept="image/*"
-            className="input"
-            onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
-          />
-          <input
-            className="input"
-            value={photoUrl}
-            onChange={(e) => onPhotoUrlChange(e.target.value)}
-            placeholder="Or paste an existing photo URL"
-          />
-        </div>
       </div>
     </div>
   );

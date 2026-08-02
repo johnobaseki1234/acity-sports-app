@@ -146,6 +146,7 @@ export default function SearchPage() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           autoFocus
+          aria-label="Search teams, players, or venues"
           placeholder="Search teams, players, or venues…"
           className="w-full h-14 pl-12 pr-12 rounded-2xl bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 shadow-lg focus:ring-2 focus:ring-fenrix-volt focus:border-transparent outline-none transition-all duration-300 text-zinc-800 dark:text-zinc-100 font-medium"
         />

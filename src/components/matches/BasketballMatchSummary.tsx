@@ -4,6 +4,8 @@ import { useMemo } from "react";
 import type { Match, MatchEvent, Sport, Team } from "@/lib/supabase/types";
 import { computePeriodScores } from "@/lib/utils/periodScores";
 import { countTeamEvents, computeLeadProgression, foulsByPeriod } from "@/lib/match/teamStats";
+import { computeMomentum, hasMomentum } from "@/lib/match/momentum";
+import { MomentumFlow } from "./MomentumFlow";
 import { ComparisonShell, Block } from "./StatComparison";
 
 /**
@@ -57,6 +59,17 @@ export function BasketballMatchSummary({
     [events, sport, match.home_team_id, match.away_team_id]
   );
 
+  const momentum = useMemo(
+    () =>
+      computeMomentum({
+        events,
+        sport,
+        homeTeamId: match.home_team_id,
+        awayTeamId: match.away_team_id,
+      }),
+    [events, sport, match.home_team_id, match.away_team_id]
+  );
+
   // Only quarters that actually happened — an unplayed OT never renders.
   const played = periodScores.filter(
     (p) => p.period <= sport.periods.count || p.home > 0 || p.away > 0
@@ -93,6 +106,17 @@ export function BasketballMatchSummary({
             awayTotal={match.away_score ?? 0}
           />
         </Block>
+
+        {/* ── Momentum / run of play ───────────────────────────────── */}
+        {hasMomentum(momentum) && (
+          <Block title="Momentum">
+            <MomentumFlow
+              momentum={momentum}
+              homeShort={homeTeam?.short_name ?? "Home"}
+              awayShort={awayTeam?.short_name ?? "Away"}
+            />
+          </Block>
+        )}
 
         {/* ── Lead progression ─────────────────────────────────────── */}
         <Block title="Lead Progression">

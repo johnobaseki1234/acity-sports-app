@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { LiveMatchTape } from "@/components/home/LiveMatchTape";
+import { MarqueeMatch } from "@/components/home/MarqueeMatch";
 import { NewsFeed } from "@/components/home/NewsFeed";
 import { OnboardingCheck } from "@/components/home/OnboardingCheck";
 import { CountdownBar } from "@/components/home/CountdownBar";
@@ -93,6 +94,15 @@ export default async function HomePage() {
   ]);
   const { matches, liveCount, todayCount } = board;
 
+  // Dominance hierarchy: one game leads Home as a broadcast hero, the rest drop
+  // to the secondary rail. Prefer a live match, then the next thing to kick off,
+  // and only fall back to a finished result when nothing else is on.
+  const marquee =
+    matches.find((m) => m.status === "live" || m.status === "halftime") ??
+    matches.find((m) => m.status === "scheduled" || m.status === "postponed") ??
+    matches[0];
+  const restMatches = matches.filter((m) => m.id !== marquee?.id);
+
   // Entity directory — athlete/team names inside news copy become live links.
   //
   // Scoped to teams competing in a currently-active season rather than every
@@ -152,7 +162,8 @@ export default async function HomePage() {
               All fixtures <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
-          <LiveMatchTape matches={matches} />
+          {marquee && <MarqueeMatch match={marquee} />}
+          {restMatches.length > 0 && <LiveMatchTape matches={restMatches} />}
         </section>
       )}
 

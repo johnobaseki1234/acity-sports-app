@@ -196,6 +196,7 @@ export function HeaderSearch() {
             <input
               type="text"
               autoFocus
+              aria-label="Search leagues, teams, players"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Leagues, teams, players…"
