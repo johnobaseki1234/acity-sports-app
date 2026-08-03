@@ -482,6 +482,19 @@ export type SiteContent = {
   updated_at: string;
 };
 
+/** Admin-managed sponsor placement (phase-bo, audit Fix 24). `slot_name`
+ *  identifies where it renders — "footer" today, more slots later. */
+export type SponsorSlot = {
+  id: string;
+  slot_name: string;
+  sponsor_name: string;
+  logo_url: string | null;
+  link_url: string | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlayerStats = {
   player_id: string;
 

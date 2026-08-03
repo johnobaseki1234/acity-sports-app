@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Shield, UserRound, CalendarRange, Swords, Trophy, Network, Megaphone, ArrowLeftRight, UploadCloud, Inbox, RotateCcw, ScrollText, type LucideIcon } from "lucide-react";
+import { LayoutDashboard, Shield, UserRound, CalendarRange, Swords, Trophy, Network, Megaphone, ArrowLeftRight, UploadCloud, Inbox, RotateCcw, ScrollText, Sparkles, type LucideIcon } from "lucide-react";
 
 type NavItem = { href: string; label: string; Icon: LucideIcon; danger?: boolean };
 
@@ -35,6 +35,7 @@ const GROUPS: { label: string; items: NavItem[] }[] = [
     label: "Content",
     items: [
       { href: "/admin/content", label: "Content", Icon: Megaphone },
+      { href: "/admin/sponsors", label: "Sponsors", Icon: Sparkles },
       { href: "/admin/leads", label: "Leads", Icon: Inbox },
     ],
   },
