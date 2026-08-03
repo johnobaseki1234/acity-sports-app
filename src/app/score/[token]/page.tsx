@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound, redirect } from "next/navigation";
-import { ScorerConsole, type ScorerRole } from "@/components/scorer/ScorerConsole";
-import { VolleyballScorerConsole } from "@/components/scorer/VolleyballScorerConsole";
+import { ScorerConsoleRouter, type ScorerRole } from "@/components/scorer/ScorerConsoleRouter";
 import type { Match, Sport } from "@/lib/supabase/types";
 
 /**
@@ -49,28 +48,17 @@ export default async function ScoreTokenPage({ params }: { params: Promise<{ tok
     supabase.from("players").select("*").eq("team_id", match.away_team_id).eq("is_active", true).order("jersey_number"),
   ]);
 
-  if (sport.slug === "volleyball") {
-    return (
-      <VolleyballScorerConsole
-        match={match as Match}
-        sport={sport}
-        homePlayers={homePlayers ?? []}
-        awayPlayers={awayPlayers ?? []}
-        role={role}
-        // Without this the console rendered but every write silently failed:
-        // a token device has no auth session for the RLS policies to key off.
-        scorerToken={token}
-      />
-    );
-  }
-
+  // ScorerConsoleRouter picks the right console (volleyball / basketball /
+  // football) by sport — see that file for why.
   return (
-    <ScorerConsole
+    <ScorerConsoleRouter
       match={match as Match}
       sport={sport}
       homePlayers={homePlayers ?? []}
       awayPlayers={awayPlayers ?? []}
       role={role}
+      // Without this the console rendered but every write silently failed:
+      // a token device has no auth session for the RLS policies to key off.
       scorerToken={token}
     />
   );

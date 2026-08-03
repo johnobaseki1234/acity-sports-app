@@ -1,7 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound, redirect } from "next/navigation";
-import { ScorerConsole, type ScorerRole } from "@/components/scorer/ScorerConsole";
-import { VolleyballScorerConsole } from "@/components/scorer/VolleyballScorerConsole";
+import { ScorerConsoleRouter, type ScorerRole } from "@/components/scorer/ScorerConsoleRouter";
 import type { Match, Sport } from "@/lib/supabase/types";
 
 export default async function ScorerPage({
@@ -45,22 +44,10 @@ export default async function ScorerPage({
     supabase.from("players").select("*").eq("team_id", match.away_team_id).eq("is_active", true).order("jersey_number"),
   ]);
 
-  // Volleyball gets the dedicated tablet console (rotation, set scoring, quick
-  // events); football/basketball stay on the shared console.
-  if (sport.slug === "volleyball") {
-    return (
-      <VolleyballScorerConsole
-        match={match as Match}
-        sport={sport}
-        homePlayers={homePlayers ?? []}
-        awayPlayers={awayPlayers ?? []}
-        role={role}
-      />
-    );
-  }
-
+  // ScorerConsoleRouter picks the right console (volleyball / basketball /
+  // football) by sport — see that file for why.
   return (
-    <ScorerConsole
+    <ScorerConsoleRouter
       match={match as Match}
       sport={sport}
       homePlayers={homePlayers ?? []}
