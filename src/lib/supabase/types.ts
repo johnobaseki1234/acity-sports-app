@@ -508,6 +508,22 @@ export type MatchPhoto = {
   created_at: string;
 };
 
+/** Self-serve Coach/Athlete registration record (phase-br, audit Fix 23).
+ *  Separate from `user_roles` — approving a profile is a manual admin call,
+ *  not an automatic permission grant. */
+export type ProfileRole = "coach" | "athlete";
+export type ProfileStatus = "pending" | "active" | "rejected";
+
+export type Profile = {
+  id: string;
+  email: string;
+  full_name: string;
+  role: ProfileRole;
+  status: ProfileStatus;
+  created_at: string;
+  updated_at: string;
+};
+
 export type PlayerStats = {
   player_id: string;
 
