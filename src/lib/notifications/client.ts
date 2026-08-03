@@ -26,6 +26,11 @@ export function notifyMatchEnded({ matchId, scorerToken }: Trigger) {
   post("/api/notifications/match-ended", { matchId, scorerToken });
 }
 
+/** Generates and caches the match's WhatsApp/Instagram recap card. */
+export function generateRecapCard({ matchId, scorerToken }: Trigger) {
+  post(`/api/matches/${matchId}/recap-card`, { scorerToken });
+}
+
 /** In-game key moments: football goals and basketball quarter-end scores. */
 export function notifyKeyMoment(
   { matchId, scorerToken }: Trigger,

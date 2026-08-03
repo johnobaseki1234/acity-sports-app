@@ -22,7 +22,7 @@ import { ShotOutcomePicker } from "./ShotOutcomePicker";
 import { sortBasketballPlayers } from "@/lib/basketball/position";
 import { ChaosMonkey } from "./ChaosMonkey";
 import { ZonePicker } from "./ZonePicker";
-import { notifyMatchStarted, notifyMatchEnded, notifyKeyMoment, advanceCompetitions as postCompetitionSync } from "@/lib/notifications/client";
+import { notifyMatchStarted, notifyMatchEnded, notifyKeyMoment, generateRecapCard, advanceCompetitions as postCompetitionSync } from "@/lib/notifications/client";
 
 const GOAL_EVENT_TYPES = new Set(["goal", "penalty_scored"]);
 
@@ -689,6 +689,7 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
         if (!ok) { setSaving(false); return; }
         await logSystemEvent("match_end");
         notifyMatchEnded(notifyTarget);
+        generateRecapCard(notifyTarget);
         advanceCompetitions();
         setSaving(false);
         router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
@@ -727,6 +728,7 @@ export function ScorerConsole({ match: initialMatch, sport, homePlayers, awayPla
       if (!ok) { setSaving(false); return; }
       await logSystemEvent("match_end");
       notifyMatchEnded(notifyTarget);
+      generateRecapCard(notifyTarget);
       advanceCompetitions();
       setSaving(false);
       router.push(isRoleScoped ? `/match/${match.id}` : "/admin");

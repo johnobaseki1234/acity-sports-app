@@ -171,6 +171,9 @@ export type Match = {
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
+  /** Auto-generated WhatsApp/Instagram-ready recap graphic — a pure Cloudinary
+   *  URL transform saved once the match finishes (phase-bq, audit Fix 21). */
+  recap_card_url?: string | null;
   home_team?: Team;
   away_team?: Team;
   season?: Season & { sport?: Sport };

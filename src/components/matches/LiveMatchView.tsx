@@ -17,6 +17,7 @@ import { MatchHeader } from "@/components/matches/MatchHeader";
 import type { MatchTab, TeamRecord } from "@/components/matches/MatchHeader";
 import { MatchLineups } from "@/components/matches/MatchLineups";
 import { MatchPhotoGallery } from "@/components/matches/MatchPhotoGallery";
+import { RecapShareButton } from "@/components/matches/RecapShareButton";
 import { scoreValueFor } from "@/lib/utils/singleGameStats";
 import { formatMatchTime } from "@/lib/utils/match";
 import { humanizeEventType } from "@/lib/utils/humanizeEventType";
@@ -256,11 +257,16 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
   return (
     <div className="space-y-4">
       {/* Back — pops the navigation stack to the exact previous screen */}
-      <BackButton
-        fallbackHref="/"
-        label="Back"
-        className="fx-tap inline-flex items-center gap-1 rounded-lg px-2 py-1 -mx-2 text-sm font-bold text-zinc-400 hover:text-fenrix-volt"
-      />
+      <div className="flex items-center justify-between">
+        <BackButton
+          fallbackHref="/"
+          label="Back"
+          className="fx-tap inline-flex items-center gap-1 rounded-lg px-2 py-1 -mx-2 text-sm font-bold text-zinc-400 hover:text-fenrix-volt"
+        />
+        {match.status === "finished" && match.recap_card_url && (
+          <RecapShareButton recapUrl={match.recap_card_url} />
+        )}
+      </div>
 
       {/* Live socket dropped — say so rather than let the scoreboard go
           silently stale, which is the worst failure mode for a live product. */}

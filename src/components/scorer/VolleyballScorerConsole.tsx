@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { reconcileMatchEvents } from "@/lib/stats/reconciliation";
-import { notifyMatchStarted, notifyMatchEnded } from "@/lib/notifications/client";
+import { notifyMatchStarted, notifyMatchEnded, generateRecapCard } from "@/lib/notifications/client";
 import type { Match, Player, Sport, EventTypeConfig, MatchEvent } from "@/lib/supabase/types";
 import type { Side, StartingLineup, RotationEvent } from "@/lib/volleyball/rotation";
 import { deriveRotationState, positionsByNumber, COURT_ROWS, isLineupComplete } from "@/lib/volleyball/rotation";
@@ -359,6 +359,7 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
     if (over) {
       await insertMatchEvent({ match_id: match.id, event_type: "match_end", team_id: match.home_team_id, period: currentSet });
       notifyMatchEnded(notifyTarget);
+      generateRecapCard(notifyTarget);
       router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
     }
     setSaving(false);
@@ -378,6 +379,7 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
     await patchMatch({ status: "finished", clock_running: false, finished_at: new Date().toISOString() });
     await insertMatchEvent({ match_id: match.id, event_type: "match_end", team_id: match.home_team_id, period: currentSet });
     notifyMatchEnded(notifyTarget);
+    generateRecapCard(notifyTarget);
     router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
     setSaving(false);
   }
