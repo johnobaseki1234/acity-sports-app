@@ -120,8 +120,14 @@ function TapeCard({ match }: { match: Match }) {
         </span>
       </div>
 
-      <TapeTeam name={match.home_team?.short_name ?? match.home_team?.name ?? "Home"} color={match.home_team?.primary_color} score={showScore ? match.home_score : undefined} />
-      <TapeTeam name={match.away_team?.short_name ?? match.away_team?.name ?? "Away"} color={match.away_team?.primary_color} score={showScore ? match.away_score : undefined} />
+      <div
+        role={isLive ? "status" : undefined}
+        aria-live={isLive ? "polite" : undefined}
+        aria-atomic={isLive ? "true" : undefined}
+      >
+        <TapeTeam name={match.home_team?.short_name ?? match.home_team?.name ?? "Home"} color={match.home_team?.primary_color} score={showScore ? match.home_score : undefined} />
+        <TapeTeam name={match.away_team?.short_name ?? match.away_team?.name ?? "Away"} color={match.away_team?.primary_color} score={showScore ? match.away_score : undefined} />
+      </div>
 
       <div className="mt-2.5 pt-2 border-t border-white/10">
         {isLive ? (

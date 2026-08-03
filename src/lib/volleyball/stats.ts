@@ -103,6 +103,41 @@ export function mvpCandidates(
     .slice(0, limit);
 }
 
+export type VolleyballGameAverages = {
+  playerId: string;
+  games: number;
+  killsPerGame: number;
+  acesPerGame: number;
+  blocksPerGame: number;
+  digsPerGame: number;
+  setsPerGame: number;
+};
+
+function avg(total: number, games: number): number {
+  if (!games) return 0;
+  return Number((total / games).toFixed(1));
+}
+
+/** Per-game averages for the player profile — mirrors the basketball Game
+ * Averages pattern (leagueRanks.ts) rather than the season totals this
+ * player's `VolleyballPlayerStats` otherwise carries. `setsPlayed` is the
+ * count of distinct (match, set) pairs the player logged an event in. */
+export function computeVolleyballGameAverages(
+  stats: VolleyballPlayerStats,
+  games: number,
+  setsPlayed: number
+): VolleyballGameAverages {
+  return {
+    playerId: stats.playerId,
+    games,
+    killsPerGame: avg(stats.kills, games),
+    acesPerGame: avg(stats.aces, games),
+    blocksPerGame: avg(stats.blocks, games),
+    digsPerGame: avg(stats.digs, games),
+    setsPerGame: avg(setsPlayed, games),
+  };
+}
+
 export function fmtHittingPct(pct: number | null): string {
   if (pct === null) return "—";
   // Volleyball convention: .333 shown as ".333", negatives as "-.100"

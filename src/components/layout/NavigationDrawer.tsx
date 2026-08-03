@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
@@ -26,6 +26,7 @@ import { createClient } from "@/lib/supabase/client";
 import { getActiveSeasons } from "@/lib/utils/leagues";
 import { useFollowedEntities } from "@/hooks/useFollowedEntities";
 import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
+import { useModalA11y } from "@/hooks/useModalA11y";
 import { downloadMatchesIcs } from "@/lib/utils/calendarExport";
 import { DemoRequestModal } from "@/components/layout/DemoRequestModal";
 import type { Match } from "@/lib/supabase/types";
@@ -56,20 +57,19 @@ export function NavigationDrawer() {
   const followedTeams = follows.filter((f) => f.entity_type === "team").length;
   const followedPlayers = follows.filter((f) => f.entity_type === "player").length;
 
-  // Body scroll lock + ESC-to-close while the drawer is open.
+  // Body scroll lock while the drawer is open. Escape-to-close and the
+  // keyboard focus trap are the shared dialog contract — see useModalA11y.
   useEffect(() => {
     if (!open) return;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKey);
     };
   }, [open]);
+
+  const panelRef = useRef<HTMLDivElement>(null);
+  useModalA11y(panelRef, open, () => setOpen(false));
 
   // Live league summary — real numbers, fetched lazily on first open.
   useEffect(() => {
@@ -144,10 +144,12 @@ export function NavigationDrawer() {
             className="fixed inset-0 bg-black/60 backdrop-blur-sm z-40 animate-in fade-in duration-200"
           />
           <div
+            ref={panelRef}
             role="dialog"
             aria-modal="true"
             aria-label="Navigation menu"
-            className="fixed inset-y-0 right-0 z-50 w-[85vw] max-w-[320px] bg-fenrix-charcoal/95 backdrop-blur-xl border-l border-[color:var(--fenrix-line)] shadow-2xl overflow-y-auto animate-in slide-in-from-right duration-300 ease-in-out"
+            tabIndex={-1}
+            className="fixed inset-y-0 right-0 z-50 w-[85vw] max-w-[320px] bg-fenrix-charcoal/95 backdrop-blur-xl border-l border-[color:var(--fenrix-line)] shadow-2xl overflow-y-auto animate-in slide-in-from-right duration-300 ease-in-out outline-none"
           >
             {/* Close */}
             <div className="flex justify-end p-3">

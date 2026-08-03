@@ -1,12 +1,18 @@
 import Link from "next/link";
 import { ArrowLeftRight, ArrowRight, StickyNote, ArrowDownLeft, ArrowUpRight, Lock, LockOpen } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 import { LeagueTags } from "@/components/home/LeagueTags";
 import { isSeasonLive } from "@/lib/utils/leagues";
 import type { Season, Team, Transfer, TransferType } from "@/lib/supabase/types";
 
 export const metadata = { title: "Transfers — Fenrix Sports" };
-export const dynamic = "force-dynamic";
+
+// Transfer/registration data is identical for every visitor and changes on
+// the order of minutes, not seconds — cache and revalidate at most once a
+// minute instead of a cold round trip per hit (audit fix 9). Was on the
+// cookie-bound server client + force-dynamic, which made the M4 caching
+// infra a no-op here even though nothing on this page is per-user.
+export const revalidate = 60;
 
 const TRANSFER_SELECT = `
   *,
@@ -35,7 +41,7 @@ export default async function TransfersPage({
   searchParams: Promise<{ league?: string }>;
 }) {
   const { league } = await searchParams;
-  const supabase = await createClient();
+  const supabase = createPublicClient();
 
   let query = supabase
     .from("transfers")

@@ -20,6 +20,35 @@ export function isSeasonLive(season: Pick<Season, "is_active" | "end_date">): bo
  * they have no standings/league-picker presence — except where the caller
  * explicitly wants their games included (the Fixtures feed).
  */
+/**
+ * Human-readable tournament date range. A season spanning exactly Jan 1 –
+ * Dec 31 of the same year is a default/unfilled date pair (nobody schedules
+ * a knockout tournament to run the whole calendar year) — show "Season ongoing"
+ * instead of a literal range that reads as an unfinished admin form.
+ */
+export function formatTournamentDateRange(startDate: string, endDate: string): string {
+  const start = new Date(startDate);
+  const end = new Date(endDate);
+
+  const isFullYearSpan =
+    start.getMonth() === 0 &&
+    start.getDate() === 1 &&
+    end.getMonth() === 11 &&
+    end.getDate() === 31 &&
+    start.getFullYear() === end.getFullYear();
+
+  if (isFullYearSpan) return "Season ongoing";
+
+  const sameYear = start.getFullYear() === end.getFullYear();
+  const startLabel = start.toLocaleDateString("en-GH", { month: "short", day: "numeric" });
+  const endLabel = end.toLocaleDateString("en-GH", {
+    month: "short",
+    day: "numeric",
+    year: sameYear ? undefined : "numeric",
+  });
+  return `${startLabel} – ${endLabel}`;
+}
+
 export async function getActiveSeasons(
   supabase: SupabaseClient,
   opts?: { includeTournaments?: boolean }

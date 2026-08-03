@@ -11,6 +11,23 @@ type Props = {
   seasons: Season[];
 };
 
+const NOTES_MAX = 280;
+
+// Obvious filler a scorer types just to get past a field, not an actual note.
+const PLACEHOLDER_NOTES = new Set([
+  "test", "tests", "testing", "asdf", "asdfasdf", "xxx", "xx", "n/a", "na",
+  "none", "todo", "tbd", "placeholder", "idk", "-", ".", "...", "??", "?",
+]);
+
+/** A genuinely empty/untouched note is fine — the field is optional. Only
+ *  reject text that was actually typed but is obvious filler. */
+function isPlaceholderNote(value: string): boolean {
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed.length === 0) return false;
+  if (trimmed.length === 1) return true;
+  return PLACEHOLDER_NOTES.has(trimmed);
+}
+
 export function TransferForm({ players, teams, seasons }: Props) {
   const router = useRouter();
   const today = new Date().toISOString().slice(0, 10);
@@ -41,9 +58,15 @@ export function TransferForm({ players, teams, seasons }: Props) {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setError("");
     setSuccess("");
+
+    if (isPlaceholderNote(notes)) {
+      setError("That note looks like placeholder text — add a real note or leave the field blank.");
+      return;
+    }
+
+    setSaving(true);
 
     const result = await logTransfer({
       player_id: playerId,
@@ -137,9 +160,13 @@ export function TransferForm({ players, teams, seasons }: Props) {
         <textarea
           className="input min-h-[70px]"
           value={notes}
-          onChange={(e) => setNotes(e.target.value)}
+          onChange={(e) => setNotes(e.target.value.slice(0, NOTES_MAX))}
+          maxLength={NOTES_MAX}
           placeholder="e.g. Season-long loan with recall clause in January."
         />
+        <p className={`text-[11px] mt-1 text-right ${notes.length >= NOTES_MAX ? "text-fenrix-crimson" : "text-gray-400"}`}>
+          {notes.length} / {NOTES_MAX}
+        </p>
       </div>
 
       <label className="flex items-center gap-2 cursor-pointer">

@@ -5,8 +5,9 @@ import type { Match, MatchEvent, Sport, Team } from "@/lib/supabase/types";
 import { computePeriodScores } from "@/lib/utils/periodScores";
 import { countTeamEvents, computeLeadProgression, foulsByPeriod } from "@/lib/match/teamStats";
 import { computeMomentum, hasMomentum } from "@/lib/match/momentum";
+import { computeWinProbability } from "@/lib/match/winProbability";
 import { MomentumFlow } from "./MomentumFlow";
-import { ComparisonShell, Block } from "./StatComparison";
+import { ComparisonShell, Block, SplitStatBar } from "./StatComparison";
 
 /**
  * Fenrix basketball match report — the official-looking summary below the
@@ -70,6 +71,11 @@ export function BasketballMatchSummary({
     [events, sport, match.home_team_id, match.away_team_id]
   );
 
+  // null while the match isn't live (nothing honest to estimate before or
+  // after the fact) or for a sport with no disclosed model — see
+  // lib/match/winProbability.ts for exactly what this is and isn't.
+  const winProbability = useMemo(() => computeWinProbability({ match, sport }), [match, sport]);
+
   // Only quarters that actually happened — an unplayed OT never renders.
   const played = periodScores.filter(
     (p) => p.period <= sport.periods.count || p.home > 0 || p.away > 0
@@ -115,6 +121,21 @@ export function BasketballMatchSummary({
               homeShort={homeTeam?.short_name ?? "Home"}
               awayShort={awayTeam?.short_name ?? "Away"}
             />
+          </Block>
+        )}
+
+        {/* ── Win probability ──────────────────────────────────────── */}
+        {winProbability && (
+          <Block title="Win Probability">
+            <SplitStatBar
+              label={`${homeTeam?.short_name ?? "Home"} vs ${awayTeam?.short_name ?? "Away"}`}
+              home={Math.round(winProbability.home * 100)}
+              away={Math.round(winProbability.away * 100)}
+              format="pct"
+            />
+            <p className="w-full text-center text-[10px] font-medium text-zinc-600">
+              Estimate from score and periods remaining — not a prediction of what actually happens next.
+            </p>
           </Block>
         )}
 

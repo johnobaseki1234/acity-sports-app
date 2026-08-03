@@ -16,13 +16,23 @@ export function MatchCard({ match }: Props) {
   const isFinished = match.status === "finished";
   const showScore = isLive || isFinished;
 
+  const homeName = match.home_team?.name ?? match.home_team?.short_name ?? "Home";
+  const awayName = match.away_team?.name ?? match.away_team?.short_name ?? "Away";
+  const cardLabel = showScore
+    ? `${homeName} ${match.home_score} – ${match.away_score} ${awayName}`
+    : `${homeName} vs ${awayName}, ${formatMatchTime(match.scheduled_at)}`;
+
   return (
     <div
       role="link"
       tabIndex={0}
+      aria-label={cardLabel}
       onClick={() => router.push(`/match/${match.id}`)}
       onKeyDown={(e) => {
-        if (e.key === "Enter") router.push(`/match/${match.id}`);
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          router.push(`/match/${match.id}`);
+        }
       }}
       className={`group relative block cursor-pointer bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border rounded-3xl p-4 sm:p-5 shadow-lg transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl ${
         isLive
@@ -59,6 +69,9 @@ export function MatchCard({ match }: Props) {
         <div className="text-center px-1 shrink-0">
           {showScore ? (
             <div
+              role={isLive ? "status" : undefined}
+              aria-live={isLive ? "polite" : undefined}
+              aria-atomic={isLive ? "true" : undefined}
               className={`text-4xl sm:text-5xl font-black tracking-tight tabular-nums leading-none ${
                 isLive ? "text-fenrix-volt dark:text-fenrix-volt" : "text-zinc-900 dark:text-white"
               }`}

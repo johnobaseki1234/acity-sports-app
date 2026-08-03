@@ -9,6 +9,7 @@ import { CompetitionStages } from "@/components/tournaments/CompetitionStages";
 import { BackButton } from "@/components/ui/BackButton";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { computeStandings } from "@/lib/utils/standings";
+import { formatTournamentDateRange } from "@/lib/utils/leagues";
 import { fetchSeasonSeries } from "@/lib/series/fetchSeries";
 import type { Match, PlayoffSeries, Season, Team, TournamentNode } from "@/lib/supabase/types";
 
@@ -248,8 +249,7 @@ export default async function PublicTournamentPage({ params }: PageProps) {
           </h1>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-400">
             <CalendarRange className="h-3.5 w-3.5" />
-            {new Date(season.start_date).toLocaleDateString("en-GH", { month: "short", day: "numeric" })} –{" "}
-            {new Date(season.end_date).toLocaleDateString("en-GH", { month: "short", day: "numeric", year: "numeric" })}
+            {formatTournamentDateRange(season.start_date, season.end_date)}
             {season.school?.name ? ` · ${season.school.name}` : ""}
           </p>
 

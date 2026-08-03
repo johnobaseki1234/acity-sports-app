@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { HeaderSearch } from "@/components/ui/HeaderSearch";
 import { NavigationDrawer } from "@/components/layout/NavigationDrawer";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
 import { createClient } from "@/lib/supabase/client";
 import { getActiveSeasons } from "@/lib/utils/leagues";
@@ -95,6 +96,8 @@ export default function Header() {
           <div className="flex items-center gap-2 shrink-0">
             {/* Embedded Live Multi-Sport Stats Search Trigger Component */}
             <HeaderSearch />
+
+            <NotificationBell />
 
             {/* Right-hand drawer trigger — panel slides in from the right edge */}
             <NavigationDrawer />

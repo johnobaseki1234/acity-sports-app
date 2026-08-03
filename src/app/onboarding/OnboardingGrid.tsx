@@ -207,8 +207,20 @@ function GroupCard({
                   slug={season.sport?.slug}
                   className={`h-4 w-4 shrink-0 ${isSelected ? "text-fenrix-volt" : "text-zinc-500"}`}
                 />
-                <span className={`text-xs font-bold truncate ${isSelected ? "text-white" : "text-zinc-300"}`}>
-                  {leagueTagLabel(season)}
+                {/* A first-time visitor has never seen "ACBL" or "ACPL" before —
+                    the sport icon alone asks them to correctly read an abstract
+                    ball shape at 16px. The real sport name (from the sport
+                    record itself, not a hardcoded guess) removes the guessing,
+                    for sighted and screen-reader users alike. */}
+                <span className="min-w-0 flex-1">
+                  <span className={`block text-xs font-bold truncate ${isSelected ? "text-white" : "text-zinc-300"}`}>
+                    {leagueTagLabel(season)}
+                  </span>
+                  {season.sport?.name && (
+                    <span className="block text-[10px] font-medium text-zinc-500 truncate">
+                      {season.sport.name}
+                    </span>
+                  )}
                 </span>
                 {isSelected && (
                   <Check className="h-3.5 w-3.5 text-fenrix-volt ml-auto shrink-0" />

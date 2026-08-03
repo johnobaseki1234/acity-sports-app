@@ -38,6 +38,25 @@ type Row = { player: Player; stats: SingleGameStats };
 type FootballRow = { player: Player } & FootballPlayerLine;
 type VolleyballRow = { player: Player; stats: VolleyballPlayerStats };
 
+/** Shared tap/keyboard-activation props for a stat-line `<tr>` that opens the
+ *  live telemetry sheet — a `<tr>` has no native interactive semantics, so
+ *  without these a keyboard or screen-reader user can't open it at all. */
+function rowInteractionProps(onSelectPlayer: ((player: Player) => void) | undefined, player: Player) {
+  if (!onSelectPlayer) return {};
+  return {
+    role: "button" as const,
+    tabIndex: 0,
+    "aria-label": `View ${player.name}'s stat line`,
+    onClick: () => onSelectPlayer(player),
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        onSelectPlayer(player);
+      }
+    },
+  };
+}
+
 export function BoxScore({
   homeTeam,
   awayTeam,
@@ -236,7 +255,7 @@ function NcaaTeamGrid({
               return (
                 <tr
                   key={player.id}
-                  onClick={onSelectPlayer ? () => onSelectPlayer(player) : undefined}
+                  {...rowInteractionProps(onSelectPlayer, player)}
                   className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${onSelectPlayer ? "cursor-pointer" : ""}`}
                 >
                   <td className="pl-4 pr-2 py-2 sticky left-0 z-10 bg-zinc-900">
@@ -337,7 +356,7 @@ function FootballTeamGrid({
             {rows.map(({ player, stats, involvement, rating }) => (
               <tr
                 key={player.id}
-                onClick={onSelectPlayer ? () => onSelectPlayer(player) : undefined}
+                {...rowInteractionProps(onSelectPlayer, player)}
                 className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${onSelectPlayer ? "cursor-pointer" : ""} ${involvement.isAppearance ? "" : "opacity-55"}`}
               >
                 <td className="pl-4 pr-2 py-2 sticky left-0 z-10 bg-zinc-900">
@@ -402,7 +421,7 @@ function TeamGrid({
           {rows.map(({ player, stats }) => (
             <tr
               key={player.id}
-              onClick={onSelectPlayer ? () => onSelectPlayer(player) : undefined}
+              {...rowInteractionProps(onSelectPlayer, player)}
               className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${onSelectPlayer ? "cursor-pointer" : ""}`}
             >
               <td className="pl-4 pr-2 py-2">
@@ -493,7 +512,7 @@ function VolleyballTeamGrid({
               return (
                 <tr
                   key={player.id}
-                  onClick={onSelectPlayer ? () => onSelectPlayer(player) : undefined}
+                  {...rowInteractionProps(onSelectPlayer, player)}
                   className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${onSelectPlayer ? "cursor-pointer" : ""}`}
                 >
                   <td className="pl-4 pr-2 py-2">

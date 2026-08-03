@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import Link from "next/link";
 import { Radio } from "lucide-react";
 import { EventIcon } from "@/components/ui/EventIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import type { Match, MatchEvent, Player, Team } from "@/lib/supabase/types";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import { buildKeyIncidents, wentToExtraTime, type KeyIncident } from "@/lib/football/keyIncidents";
@@ -98,7 +99,13 @@ export function FootballMatchHero({
         <div className="flex min-w-[96px] shrink-0 flex-col items-center text-center sm:min-w-[144px]">
           <StatusBadge match={match} isLive={isLive} extraTime={extraTime} hasShootout={Boolean(shootout)} />
           {showScore ? (
-            <div className="mt-1 flex items-baseline justify-center gap-x-1.5 sm:mt-1.5 sm:gap-x-3">
+            <div
+              role={isLive ? "status" : undefined}
+              aria-live={isLive ? "polite" : undefined}
+              aria-atomic={isLive ? "true" : undefined}
+              aria-label={isLive ? `${match.home_team?.name ?? "Home"} ${match.home_score ?? 0}, ${match.away_team?.name ?? "Away"} ${match.away_score ?? 0}` : undefined}
+              className="mt-1 flex items-baseline justify-center gap-x-1.5 sm:mt-1.5 sm:gap-x-3"
+            >
               <ScoreDigit value={match.home_score ?? 0} leading={(match.home_score ?? 0) > (match.away_score ?? 0)} />
               <span className="text-4xl font-light leading-none text-zinc-600 sm:text-6xl">-</span>
               <ScoreDigit value={match.away_score ?? 0} leading={(match.away_score ?? 0) > (match.home_score ?? 0)} />
@@ -173,13 +180,12 @@ function TeamColumn({ team, align }: { team?: Team; align: "left" | "right" }) {
   const inner = (
     <div className={`flex min-w-0 flex-col gap-y-1 ${alignment}`}>
       {hasBadge ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={team!.logo_url!}
-          alt=""
-          className="h-10 w-10 shrink-0 rounded-lg bg-white/5 object-contain sm:h-14 sm:w-14"
+        <div
+          className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-white/5 sm:h-14 sm:w-14"
           style={{ boxShadow: `0 0 0 1px ${color}44, 0 8px 24px -12px ${color}` }}
-        />
+        >
+          <RemoteImage src={team!.logo_url!} alt="" className="object-contain" sizes="56px" />
+        </div>
       ) : (
         <span
           className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[11px] font-black uppercase text-white sm:h-14 sm:w-14 sm:text-xs"

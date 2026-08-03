@@ -81,6 +81,59 @@ self.addEventListener("fetch", (event) => {
   );
 });
 
+// ── Client-side notification inbox ──────────────────────────────
+// There is no server-side notifications table (see FENRIX_AUDIT_V2 Fix 11):
+// this IndexedDB store is the only record of what was pushed, so the bell
+// in the header has something to show even for a page that wasn't open when
+// the push arrived. Kept to the last INBOX_LIMIT entries.
+const INBOX_DB = "fenrix-notifications";
+const INBOX_STORE = "items";
+const INBOX_LIMIT = 10;
+
+function openInboxDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(INBOX_DB, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(INBOX_STORE)) {
+        req.result.createObjectStore(INBOX_STORE, { keyPath: "id" });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function storeInboxItem(item) {
+  const db = await openInboxDb();
+
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(INBOX_STORE, "readwrite");
+    tx.objectStore(INBOX_STORE).put(item);
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  });
+
+  const all = await new Promise((resolve, reject) => {
+    const req = db.transaction(INBOX_STORE, "readonly").objectStore(INBOX_STORE).getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+
+  const stale = all.sort((a, b) => b.ts - a.ts).slice(INBOX_LIMIT);
+  if (stale.length > 0) {
+    const tx = db.transaction(INBOX_STORE, "readwrite");
+    const store = tx.objectStore(INBOX_STORE);
+    for (const s of stale) store.delete(s.id);
+  }
+
+  // Live-updates any open tab's bell badge without it having to poll IndexedDB.
+  new BroadcastChannel("fenrix-notifications").postMessage({ type: "new", item });
+}
+
+function makeInboxId() {
+  return self.crypto?.randomUUID ? self.crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 self.addEventListener("push", (event) => {
   let payload = { title: "Fenrix Sports", body: "" };
   try {
@@ -89,13 +142,25 @@ self.addEventListener("push", (event) => {
     // Non-JSON push payload — fall back to the default title/body.
   }
 
+  const item = {
+    id: makeInboxId(),
+    title: payload.title,
+    body: payload.body,
+    url: payload.url || "/",
+    ts: Date.now(),
+    read: false,
+  };
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: "/icon-192x192.png",
-      badge: "/icon-192x192.png",
-      data: { url: payload.url || "/" },
-    })
+    Promise.all([
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: "/icon-192x192.png",
+        badge: "/icon-192x192.png",
+        data: { url: payload.url || "/" },
+      }),
+      storeInboxItem(item).catch(() => {}),
+    ])
   );
 });
 

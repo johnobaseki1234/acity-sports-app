@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Loader2, CheckCircle2, Send } from "lucide-react";
 import { submitDemoRequest } from "@/app/actions/leads";
+import { useModalA11y } from "@/hooks/useModalA11y";
 
 const ROLE_OPTIONS = [
   { value: "coach", label: "Coach" },
@@ -25,6 +26,9 @@ export function DemoRequestModal({ onClose }: { onClose: () => void }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useModalA11y(dialogRef, mounted, onClose);
+
   async function submit() {
     setError("");
     setBusy(true);
@@ -45,11 +49,13 @@ export function DemoRequestModal({ onClose }: { onClose: () => void }) {
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="demo-request-title"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-zinc-950 border border-fenrix-volt/25 shadow-2xl p-6 space-y-4"
+        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-zinc-950 border border-fenrix-volt/25 shadow-2xl p-6 space-y-4 outline-none"
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="demo-request-title" className="text-lg font-black text-white">

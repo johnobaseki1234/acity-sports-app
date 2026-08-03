@@ -92,7 +92,13 @@ export function MarqueeMatch({ match: initial }: { match: Match }) {
             <MarqueeSide team={match.home_team} align="right" />
             <div className="shrink-0 text-center">
               {showScore ? (
-                <div className="flex items-center justify-center gap-2 sm:gap-3">
+                <div
+                  role={isLive ? "status" : undefined}
+                  aria-live={isLive ? "polite" : undefined}
+                  aria-atomic={isLive ? "true" : undefined}
+                  aria-label={isLive ? `${match.home_team?.name ?? "Home"} ${match.home_score ?? 0}, ${match.away_team?.name ?? "Away"} ${match.away_score ?? 0}` : undefined}
+                  className="flex items-center justify-center gap-2 sm:gap-3"
+                >
                   <Digit value={match.home_score ?? 0} lead={(match.home_score ?? 0) > (match.away_score ?? 0)} />
                   <span className="text-2xl font-light leading-none text-zinc-600 sm:text-4xl">–</span>
                   <Digit value={match.away_score ?? 0} lead={(match.away_score ?? 0) > (match.home_score ?? 0)} />

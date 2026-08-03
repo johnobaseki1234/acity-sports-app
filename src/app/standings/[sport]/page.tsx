@@ -4,6 +4,7 @@ import { createPublicClient } from "@/lib/supabase/public";
 import { computeStandings, tiebreakersFor, describeTiebreakers } from "@/lib/utils/standings";
 import { enrichBasketballStandings, type BasketballRow } from "@/lib/utils/basketballStandings";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { LeagueTags } from "@/components/home/LeagueTags";
 import { getActiveSeasons, isSeasonLive } from "@/lib/utils/leagues";
 import { BasketballSeriesBracket } from "@/components/tournaments/BasketballSeriesBracket";
@@ -461,12 +462,9 @@ function BasketballStandingsTable({
 
 function TeamCell({ team, emphasis }: { team?: Team; emphasis?: boolean }) {
   const badge = team?.logo_url ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={team.logo_url}
-      alt=""
-      className="h-5 w-5 rounded object-contain bg-white/5 shrink-0"
-    />
+    <div className="relative h-5 w-5 shrink-0 overflow-hidden rounded bg-white/5">
+      <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="20px" />
+    </div>
   ) : (
     <span
       className="grid place-items-center h-5 w-5 rounded text-[8px] font-black text-white shrink-0"

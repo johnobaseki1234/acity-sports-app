@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { Radio } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/match";
 import { FootballMatchHero } from "./FootballMatchHero";
 import type { Match, MatchEvent, Player, Sport, Team } from "@/lib/supabase/types";
@@ -87,8 +88,9 @@ function TeamCrest({ team }: { team?: Team }) {
 
   if (team?.logo_url) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img src={team.logo_url} alt="" className={`${CREST} object-contain bg-white/5`} style={glow} />
+      <div className={`relative ${CREST} overflow-hidden bg-white/5`} style={glow}>
+        <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="44px" />
+      </div>
     );
   }
   return (
@@ -316,7 +318,13 @@ function ScoreHero({
         <div className="shrink-0 text-center">
           {showScore ? (
             <>
-              <div className="flex items-center justify-center gap-1.5 sm:gap-3">
+              <div
+                role={isLive ? "status" : undefined}
+                aria-live={isLive ? "polite" : undefined}
+                aria-atomic={isLive ? "true" : undefined}
+                aria-label={isLive ? `${match.home_team?.name ?? "Home"} ${home}, ${match.away_team?.name ?? "Away"} ${away}` : undefined}
+                className="flex items-center justify-center gap-1.5 sm:gap-3"
+              >
                 <AnimatedScore value={home} tone={homeTone} />
                 <span className="text-2xl sm:text-4xl font-light leading-none text-zinc-600">–</span>
                 <AnimatedScore value={away} tone={awayTone} />

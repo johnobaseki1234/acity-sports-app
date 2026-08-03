@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { Award, Users, ClipboardList } from "lucide-react";
 import FollowButton from "../../../components/ui/FollowButton";
+import { RemoteImage } from "../../../components/ui/RemoteImage";
 import { CaptainBadge } from "../../../components/ui/CaptainBadge";
 import { computeCareerAverages, type CareerTotals } from "../../../lib/stats/careerAverages";
 import { positionFamily, type PositionFamily as FootballPositionFamily } from "../../../lib/football/position";
@@ -153,7 +154,11 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
       >
         <div className="relative flex flex-col sm:flex-row items-center gap-6">
           {team.logo_url ? (
-            <img src={team.logo_url} alt={team.name} className="w-24 h-24 object-contain bg-white/10 rounded-xl p-2" />
+            <div className="w-24 h-24 shrink-0 overflow-hidden rounded-xl bg-white/10 p-2">
+              <div className="relative h-full w-full">
+                <RemoteImage src={team.logo_url} alt={team.name} className="object-contain" sizes="96px" />
+              </div>
+            </div>
           ) : (
             <div className="w-24 h-24 bg-white/10 border border-white/15 rounded-xl flex items-center justify-center text-3xl font-black">
               {team.short_name}
@@ -162,7 +167,10 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
           <div className="text-center sm:text-left flex-1">
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight">{team.name}</h1>
             <p className="text-white/70 font-semibold mt-1 tabular-nums">
-              Record: <span className="text-fenrix-volt">{wins}W</span> · {draws}D ·{" "}
+              {/* Basketball has no draws — showing "0D" on every team is noise, not information. */}
+              Record: <span className="text-fenrix-volt">{wins}W</span>{" "}
+              {teamSportSlug !== "basketball" && <>· {draws}D </>}
+              ·{" "}
               <span className="text-fenrix-crimson">{losses}L</span>
             </p>
             <FollowButton entityType="team" entityId={team.id} />

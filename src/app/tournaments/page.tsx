@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Trophy, CalendarRange, ChevronRight } from "lucide-react";
 import { bracketChampion } from "@/components/tournaments/PublicBracketTree";
 import { SportIcon } from "@/components/ui/SportIcon";
-import { isSeasonLive } from "@/lib/utils/leagues";
+import { isSeasonLive, formatTournamentDateRange } from "@/lib/utils/leagues";
 import type { Season, TournamentNode } from "@/lib/supabase/types";
 
 /** Public index of every active knockout tournament — the drawer's "Tournaments" destination. */
@@ -70,8 +70,7 @@ export default async function TournamentsIndexPage() {
                 <h2 className="font-black text-white group-hover:text-fenrix-volt transition-colors">{t.name}</h2>
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-zinc-500">
                   <CalendarRange className="h-3.5 w-3.5" />
-                  {new Date(t.start_date).toLocaleDateString("en-GH", { month: "short", day: "numeric" })} –{" "}
-                  {new Date(t.end_date).toLocaleDateString("en-GH", { month: "short", day: "numeric" })}
+                  {formatTournamentDateRange(t.start_date, t.end_date)}
                 </p>
                 {champion && (
                   <p className="mt-2 flex items-center gap-1.5 text-xs font-bold text-fenrix-volt">

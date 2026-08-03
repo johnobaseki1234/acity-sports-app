@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { X, Target } from "lucide-react";
 import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
@@ -10,6 +10,7 @@ import { fetchCareerAverages, type CareerAverages } from "@/lib/stats/careerAver
 import { buildFootballPlayerLine, type FootballPlayerLine } from "@/lib/football/matchRating";
 import { ratingTone } from "@/lib/ratings/football";
 import { FAMILY_LABEL } from "@/lib/football/position";
+import { useModalA11y } from "@/hooks/useModalA11y";
 
 type Props = {
   player: Player | null;
@@ -57,6 +58,9 @@ export function PlayerDrawer({ player, team, events, sport, lineups = [], match,
     };
   }, [player, sport.slug]);
 
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useModalA11y(sheetRef, !!player, onClose);
+
   return (
     <AnimatePresence>
       {player && (
@@ -74,9 +78,11 @@ export function PlayerDrawer({ player, team, events, sport, lineups = [], match,
           {/* Bottom sheet */}
           <motion.div
             key="sheet"
+            ref={sheetRef}
             role="dialog"
             aria-label={`${player.name} match stats`}
-            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg rounded-t-3xl border border-b-0 border-white/10 bg-fenrix-charcoal text-white shadow-2xl"
+            tabIndex={-1}
+            className="fixed inset-x-0 bottom-0 z-50 mx-auto max-w-lg rounded-t-3xl border border-b-0 border-white/10 bg-fenrix-charcoal text-white shadow-2xl outline-none"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
