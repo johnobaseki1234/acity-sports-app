@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Clock } from "lucide-react";
 import { BackButton } from "@/components/ui/BackButton";
 import { createClient } from "@/lib/supabase/client";
-import type { Match, MatchEvent, MatchLineup, Player, Sport } from "@/lib/supabase/types";
+import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport } from "@/lib/supabase/types";
 import { computePeriodScores } from "@/lib/utils/periodScores";
 import { EventIcon } from "@/components/ui/EventIcon";
 import { PlayerDrawer } from "@/components/matches/PlayerDrawer";
@@ -16,6 +16,7 @@ import { FootballMatchSummary } from "@/components/matches/FootballMatchSummary"
 import { MatchHeader } from "@/components/matches/MatchHeader";
 import type { MatchTab, TeamRecord } from "@/components/matches/MatchHeader";
 import { MatchLineups } from "@/components/matches/MatchLineups";
+import { MatchPhotoGallery } from "@/components/matches/MatchPhotoGallery";
 import { scoreValueFor } from "@/lib/utils/singleGameStats";
 import { formatMatchTime } from "@/lib/utils/match";
 import { humanizeEventType } from "@/lib/utils/humanizeEventType";
@@ -31,6 +32,9 @@ type Props = {
   /** Knockout round label ("Semi-Final", "Final") when this fixture is a
    *  bracket tie — football cups are single matches, never a series. */
   knockoutRound?: string | null;
+  /** Admin-uploaded post-match photos (audit Fix 20). Section is omitted
+   *  entirely when empty. */
+  photos?: MatchPhoto[];
 };
 
 /** Tab identity is owned by MatchHeader, which renders the rail. */
@@ -38,7 +42,7 @@ type Tab = MatchTab;
 
 const VALID_TABS: Tab[] = ["center", "box", "feed", "lineups"];
 
-export function LiveMatchView({ match: initialMatch, initialEvents, sport, roster = [], lineups: initialLineups = [], standings = null, knockoutRound = null }: Props) {
+export function LiveMatchView({ match: initialMatch, initialEvents, sport, roster = [], lineups: initialLineups = [], standings = null, knockoutRound = null, photos = [] }: Props) {
   const supabase = createClient();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -383,6 +387,8 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
           )}
         </>
       )}
+
+      {photos.length > 0 && <MatchPhotoGallery photos={photos} />}
 
       <PlayerDrawer
         player={selectedPlayer}

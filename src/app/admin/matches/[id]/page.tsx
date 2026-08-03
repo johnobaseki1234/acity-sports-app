@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
-import { ClipboardList, ExternalLink, Radio } from "lucide-react";
+import { ClipboardList, ExternalLink, Radio, Image as ImageIcon } from "lucide-react";
 import LineupBuilder from "@/components/matches/LineupBuilder";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
@@ -58,6 +58,9 @@ export default async function AdminMatchPage({ params }: PageProps) {
                 <Radio className="h-4 w-4" /> Scorer Console
               </Link>
             )}
+            <Link href={`/admin/matches/${typedMatch.id}/photos`} className="btn-ghost gap-2 text-sm">
+              <ImageIcon className="h-4 w-4" /> Photos
+            </Link>
             <Link href={`/match/${typedMatch.id}`} className="btn-ghost gap-2 text-sm">
               <ExternalLink className="h-4 w-4" /> Public Page
             </Link>

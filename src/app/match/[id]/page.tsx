@@ -3,13 +3,13 @@ import { notFound } from "next/navigation";
 import { LiveMatchView } from "@/components/matches/LiveMatchView";
 import { computeStandings } from "@/lib/utils/standings";
 import { roundLabel } from "@/lib/tournaments/bracket";
-import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
+import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport, Team } from "@/lib/supabase/types";
 
 export default async function MatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: match }, { data: events }, { data: lineups }] = await Promise.all([
+  const [{ data: match }, { data: events }, { data: lineups }, { data: photos }] = await Promise.all([
     supabase
       .from("matches")
       .select(`*, home_team:teams!matches_home_team_id_fkey(*), away_team:teams!matches_away_team_id_fkey(*), season:seasons(*, sport:sports(*))`)
@@ -27,6 +27,7 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
       .select("*, player:players(*)")
       .eq("match_id", id)
       .not("submitted_at", "is", null),
+    supabase.from("match_photos").select("*").eq("match_id", id).order("created_at", { ascending: false }),
   ]);
 
   if (!match) notFound();
@@ -96,6 +97,7 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
       lineups={(lineups ?? []) as MatchLineup[]}
       standings={standings}
       knockoutRound={knockoutRound}
+      photos={(photos ?? []) as MatchPhoto[]}
     />
   );
 }

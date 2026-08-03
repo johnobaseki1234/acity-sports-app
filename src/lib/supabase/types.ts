@@ -495,6 +495,16 @@ export type SponsorSlot = {
   updated_at: string;
 };
 
+/** Post-match photo, admin-uploaded (phase-bp, audit Fix 20). */
+export type MatchPhoto = {
+  id: string;
+  match_id: string;
+  photo_url: string;
+  caption: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+};
+
 export type PlayerStats = {
   player_id: string;
 
