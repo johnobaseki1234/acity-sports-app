@@ -5,7 +5,7 @@ import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 import { revalidatePath } from "next/cache";
 import { generateDoubleRoundRobin, matchweekCount, pairingKey } from "@/lib/football/roundRobin";
 import { drawGroups, generateGroupStage } from "@/lib/football/groupStage";
-import { seedAghaCup, seedChampionsLeague, runProgression, rankedTeamIds, resolveStandingsSource } from "@/lib/competitions/seeding";
+import { seedAghaCup, seedChampionsLeague, runProgression, rankedTeamIds } from "@/lib/competitions/seeding";
 import { matchStage } from "@/lib/competitions/labels";
 import type { CompetitionStage, Season } from "@/lib/supabase/types";
 
