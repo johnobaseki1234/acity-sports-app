@@ -24,7 +24,7 @@ async function finishedWinnerName(
   if (fromBracketFinal) {
     const { data: nodes } = await supabase
       .from("tournament_nodes")
-      .select("round_number, match:matches(status, home_team_id, away_team_id, home_score, away_score, home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name))")
+      .select("round_number, match:matches!tournament_nodes_match_id_fkey(status, home_team_id, away_team_id, home_score, away_score, home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name))")
       .eq("season_id", seasonId)
       .eq("stage", stage)
       .order("round_number", { ascending: false })

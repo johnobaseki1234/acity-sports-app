@@ -46,7 +46,7 @@ async function deriveSuperCupParticipants(
   // cup final is played.
   const { data: finalRows } = await supabase
     .from("tournament_nodes")
-    .select("round_number, match:matches(status, home_team_id, away_team_id, home_score, away_score, home_team:teams!matches_home_team_id_fkey(id,name), away_team:teams!matches_away_team_id_fkey(id,name))")
+    .select("round_number, match:matches!tournament_nodes_match_id_fkey(status, home_team_id, away_team_id, home_score, away_score, home_team:teams!matches_home_team_id_fkey(id,name), away_team:teams!matches_away_team_id_fkey(id,name))")
     .eq("season_id", league.id)
     .eq("stage", "cup")
     .order("round_number", { ascending: false })
@@ -93,7 +93,7 @@ export default async function PublicTournamentPage({ params, searchParams }: Pag
 
   const { data: nodesRaw } = await supabase
     .from("tournament_nodes")
-    .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches(*)")
+    .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches!tournament_nodes_match_id_fkey(*)")
     .eq("season_id", id)
     .eq("stage", stage)
     .order("round_number")

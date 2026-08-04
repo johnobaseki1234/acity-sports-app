@@ -409,7 +409,7 @@ export async function setupSuperCup(input: {
   // Agha Cup champion + runner-up from the cup-stage final in this same season.
   const { data: nodes } = await supabase
     .from("tournament_nodes")
-    .select("round_number, stage, team_a_id, team_b_id, match:matches(status, home_team_id, away_team_id, home_score, away_score)")
+    .select("round_number, stage, team_a_id, team_b_id, match:matches!tournament_nodes_match_id_fkey(status, home_team_id, away_team_id, home_score, away_score)")
     .eq("season_id", season.id)
     .eq("stage", "cup")
     .order("round_number", { ascending: false });

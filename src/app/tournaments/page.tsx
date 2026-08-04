@@ -23,7 +23,7 @@ export default async function TournamentsIndexPage() {
   const { data: nodesRaw } = tournaments.length
     ? await supabase
         .from("tournament_nodes")
-        .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches(*)")
+        .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches!tournament_nodes_match_id_fkey(*)")
         .in(
           "season_id",
           tournaments.map((t) => t.id)

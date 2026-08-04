@@ -21,7 +21,7 @@ export default async function TournamentBracketPage({ params, searchParams }: Pa
     supabase.from("seasons").select("*, sport:sports(*)").eq("id", seasonId).single(),
     supabase
       .from("tournament_nodes")
-      .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches(*)")
+      .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches!tournament_nodes_match_id_fkey(*)")
       .eq("season_id", seasonId)
       // A league season's cup stages (Agha Cup, Super Cup, etc.) share this
       // season row (phase-bt) — the stage tag picks which bracket to show.
