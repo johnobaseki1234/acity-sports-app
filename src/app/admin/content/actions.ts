@@ -33,6 +33,7 @@ export async function updateSiteSettings(input: {
   featured_tournament_id: string | null;
   flyer_image_url: string | null;
   flyer_title: string | null;
+  featured_match_id: string | null;
 }): Promise<{ error?: string }> {
   if (input.is_countdown_active) {
     const target = input.countdown_target_time ? new Date(input.countdown_target_time).getTime() : NaN;
@@ -54,6 +55,7 @@ export async function updateSiteSettings(input: {
       featured_tournament_id: input.featured_tournament_id,
       flyer_image_url: input.flyer_image_url?.trim() || null,
       flyer_title: input.flyer_title?.trim() || null,
+      featured_match_id: input.featured_match_id,
       updated_at: new Date().toISOString(),
     })
     .eq("id", 1)

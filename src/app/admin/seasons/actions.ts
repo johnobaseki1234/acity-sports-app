@@ -21,15 +21,18 @@ export type StartSeasonResult = { ok: true; newSeasonId: string } | { ok: false;
  *
  * Carried forward: the team roster (same clubs re-enrolled without re-adding
  * them one by one), the league's shape (sport, school, squad size, playoff
- * format, points config), and empty shells for whatever child competitions
- * the old league had (cup/super_cup for ACPL's shape, fa_cup/champions_league
- * for AFA's) — same `competition_kind`, relinked to the new league, named by
- * substituting the old league name for the new one.
+ * format, points config) — including which cup stages it runs
+ * (`standings_config.stages`, e.g. cup/super_cup for ACPL, fa_cup/
+ * champions_league for AFA), which comes along automatically since it's part
+ * of the copied `standings_config`. The existing seed/draw actions (Agha Cup,
+ * Champions League, FA Cup group draw) populate each stage fresh once the new
+ * season actually produces standings, same as they did the first time.
  *
  * Deliberately NOT carried forward: matches, events, group draws, brackets —
  * those stay on the old (now-retired) season forever, exactly where they
- * already are, untouched. Nothing here ever writes to the old season's
- * results; retiring it only flips `is_active`.
+ * already are, untouched (phase-bt: including its cup-stage matches, since
+ * those now live in the same season row). Nothing here ever writes to the old
+ * season's results; retiring it only flips `is_active`.
  *
  * The new name is a free text field, not an auto-increment — leagues don't
  * all start on the same schedule, and a season number doesn't have to follow
@@ -99,39 +102,10 @@ export async function startNextSeason(input: {
       );
   }
 
-  // Recreate empty shells for whatever child competitions the old league had.
-  // Rosters/groups/brackets stay empty — the existing seed/draw actions
-  // (Agha Cup, Champions League, FA Cup group draw) populate them once the
-  // new season actually produces standings, exactly as they did the first time.
-  const { data: childRows } = await supabase.from("seasons").select("*").eq("parent_season_id", input.seasonId);
-  const children = (childRows ?? []) as Season[];
-  for (const child of children) {
-    const childName = child.name.includes(old.name) ? child.name.replace(old.name, name) : `${child.name} · ${name}`;
-    await supabase.from("seasons").insert({
-      name: childName,
-      sport_id: child.sport_id,
-      school_id: child.school_id,
-      start_date: input.startDate,
-      end_date: input.endDate,
-      is_active: true,
-      is_tournament: true,
-      competition_kind: child.competition_kind,
-      parent_season_id: newId,
-      standings_config: child.standings_config,
-      squad_size: child.squad_size,
-      playoff_format: child.playoff_format,
-    });
-  }
-
-  // Retire the old league and its old children — kept forever exactly as they
-  // are, just no longer "the" active season anywhere in the app.
+  // Retire the old league — kept forever exactly as it is (matches, cup-stage
+  // results, brackets, everything), just no longer "the" active season
+  // anywhere in the app.
   await supabase.from("seasons").update({ is_active: false }).eq("id", input.seasonId);
-  if (children.length > 0) {
-    await supabase
-      .from("seasons")
-      .update({ is_active: false })
-      .in("id", children.map((c) => c.id));
-  }
 
   await auditLog(admin.ctx.userId, "season.rollover", { type: "season", id: newId, label: name }, { from_season: input.seasonId });
   revalidatePath("/admin/seasons", "layout");

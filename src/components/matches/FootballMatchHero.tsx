@@ -9,6 +9,7 @@ import type { Match, MatchEvent, Player, Team } from "@/lib/supabase/types";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import { buildKeyIncidents, wentToExtraTime, type KeyIncident } from "@/lib/football/keyIncidents";
 import { buildShootout } from "@/lib/football/matchPhases";
+import { matchCompetitionName } from "@/lib/competitions/labels";
 
 type Props = {
   match: Match;
@@ -88,7 +89,7 @@ export function FootballMatchHero({
   return (
     <div className="relative flex w-full flex-col px-3 pt-2.5 sm:px-5 sm:pt-3.5">
       <CompetitionMeta
-        season={match.season?.name}
+        season={matchCompetitionName(match)}
         matchday={knockoutRound ?? (match.matchday ? `Matchday ${match.matchday}` : null)}
         venue={match.venue}
       />

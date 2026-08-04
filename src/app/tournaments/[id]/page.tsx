@@ -11,51 +11,44 @@ import { SportIcon } from "@/components/ui/SportIcon";
 import { computeStandings } from "@/lib/utils/standings";
 import { formatTournamentDateRange } from "@/lib/utils/leagues";
 import { fetchSeasonSeries } from "@/lib/series/fetchSeries";
-import type { Match, PlayoffSeries, Season, Team, TournamentNode } from "@/lib/supabase/types";
+import { isCompetitionStage, matchStage, seasonCupStages, stageLabel } from "@/lib/competitions/labels";
+import type { CompetitionStage, Match, PlayoffSeries, Season, Team, TournamentNode } from "@/lib/supabase/types";
 
 function firstOf<T>(v: T | T[] | null | undefined): T | undefined {
   return Array.isArray(v) ? v[0] : v ?? undefined;
 }
 
 /**
- * Live-derives the Super Cup participants from the parent league + Agha Cup, so
- * the bracket fills itself the moment both are decided — league champion vs cup
- * champion, or the cup runner-up when the same team won both.
+ * Live-derives the Super Cup participants from the league's finished table +
+ * its Agha Cup final, so the bracket fills itself the moment both are
+ * decided — league champion vs cup champion, or the cup runner-up when the
+ * same team won both. Phase-bt: everything lives in one `league` season now.
  */
 async function deriveSuperCupParticipants(
   supabase: Awaited<ReturnType<typeof createClient>>,
-  superSeason: Season
+  league: Season
 ): Promise<{ homeName: string | null; awayName: string | null; awayIsRunnerUp: boolean }> {
   const empty = { homeName: null, awayName: null, awayIsRunnerUp: false };
-  if (!superSeason.parent_season_id) return empty;
 
-  const { data: leagueRaw } = await supabase
-    .from("seasons")
-    .select("*")
-    .eq("id", superSeason.parent_season_id)
-    .single();
-  if (!leagueRaw) return empty;
-  const league = leagueRaw as Season;
-
-  const [{ data: teamRows }, { data: matchRows }, { data: cup }] = await Promise.all([
+  const [{ data: teamRows }, { data: matchRows }] = await Promise.all([
     supabase.from("season_teams").select("team:teams(*)").eq("season_id", league.id),
     supabase.from("matches").select("*").eq("season_id", league.id).neq("match_type", "friendly").is("playoff_series_id", null),
-    supabase.from("seasons").select("id").eq("parent_season_id", league.id).eq("competition_kind", "cup").maybeSingle(),
   ]);
   const teams = (teamRows ?? []).map((r) => firstOf(r.team as Team | Team[])).filter((t): t is Team => !!t && t.is_active !== false);
-  const table = computeStandings({ teams, matches: (matchRows ?? []) as Match[], season: league });
+  const seasonMatches = (matchRows ?? []) as Match[];
+  const leagueMatches = seasonMatches.filter((m) => matchStage(m) === "league");
+  const table = computeStandings({ teams, matches: leagueMatches, season: league });
   const leagueChampionId = table[0]?.team_id ?? null;
   const nameById = new Map(teams.map((t) => [t.id, t.name]));
 
   // The Super Cup matchup only resolves once the Agha Cup is decided — until
   // then the bracket stays fully empty (TBD vs TBD), filling in one go when the
   // cup final is played.
-  if (!cup?.id) return empty;
-
   const { data: finalRows } = await supabase
     .from("tournament_nodes")
     .select("round_number, match:matches(status, home_team_id, away_team_id, home_score, away_score, home_team:teams!matches_home_team_id_fkey(id,name), away_team:teams!matches_away_team_id_fkey(id,name))")
-    .eq("season_id", cup.id)
+    .eq("season_id", league.id)
+    .eq("stage", "cup")
     .order("round_number", { ascending: false })
     .limit(1);
   const fm = firstOf(finalRows?.[0]?.match as Record<string, unknown> | Record<string, unknown>[] | undefined);
@@ -73,61 +66,68 @@ async function deriveSuperCupParticipants(
   return { homeName: leagueName, awayName: opponent?.name ?? null, awayIsRunnerUp: !!sameTeam };
 }
 
-type PageProps = { params: Promise<{ id: string }> };
+type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ stage?: string }> };
 
 /** Public bracket view — single-elimination for most sports, best-of-N series
- *  for basketball. Homepage flyers deep-link here. */
-export default async function PublicTournamentPage({ params }: PageProps) {
+ *  for basketball, and (phase-bt) an embedded cup stage of a league season
+ *  when `?stage=` names one. Homepage flyers deep-link here. */
+export default async function PublicTournamentPage({ params, searchParams }: PageProps) {
   const { id } = await params;
+  const { stage: stageParam } = await searchParams;
+  const requestedStage: CompetitionStage | null = isCompetitionStage(stageParam) && stageParam !== "league" ? stageParam : null;
   const supabase = await createClient();
 
-  const [{ data: seasonRaw }, { data: nodesRaw }] = await Promise.all([
-    supabase.from("seasons").select("*, sport:sports(*), school:schools(*)").eq("id", id).single(),
-    supabase
-      .from("tournament_nodes")
-      .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches(*)")
-      .eq("season_id", id)
-      .order("round_number")
-      .order("position"),
-  ]);
-
+  const { data: seasonRaw } = await supabase
+    .from("seasons")
+    .select("*, sport:sports(*), school:schools(*)")
+    .eq("id", id)
+    .single();
   if (!seasonRaw) notFound();
   const season = seasonRaw as Season;
 
-  // Competition-stage nav: cup / super-cup seasons belong to a parent league —
-  // resolve the sibling stages so this page reads as part of that ACFL season.
+  // A standalone knockout (is_tournament=true — AFA's Champions League isn't
+  // one of these anymore post phase-bt, but old-style single tournaments and
+  // basketball playoff brackets still are) has no stage of its own to pick.
+  const isEmbeddedStage = !season.is_tournament && requestedStage !== null;
+  const stage: CompetitionStage = isEmbeddedStage ? requestedStage! : "league";
+
+  const { data: nodesRaw } = await supabase
+    .from("tournament_nodes")
+    .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches(*)")
+    .eq("season_id", id)
+    .eq("stage", stage)
+    .order("round_number")
+    .order("position");
+
+  // Competition-stage nav: a league season with cup stages reads as ONE
+  // competition, not a standalone bracket. Standalone tournaments (their own
+  // season, no stages) show no nav at all.
   let stages: React.ReactNode = null;
-  if ((season.competition_kind === "cup" || season.competition_kind === "super_cup") && season.parent_season_id) {
-    const [{ data: parent }, { data: siblings }] = await Promise.all([
-      supabase.from("seasons").select("id, name").eq("id", season.parent_season_id).single(),
-      supabase.from("seasons").select("id, competition_kind").eq("parent_season_id", season.parent_season_id),
-    ]);
-    if (parent) {
-      let cupId: string | null = null;
-      let superId: string | null = null;
-      for (const s of siblings ?? []) {
-        if (s.competition_kind === "cup") cupId = s.id as string;
-        if (s.competition_kind === "super_cup") superId = s.id as string;
-      }
+  if (!season.is_tournament) {
+    const { data: allMatchesRaw } = await supabase.from("matches").select("id, stage").eq("season_id", id);
+    const cupStages = seasonCupStages(season, (allMatchesRaw ?? []) as { stage?: CompetitionStage | null }[]);
+    if (cupStages.length > 0) {
       stages = (
         <CompetitionStages
-          leagueName={parent.name as string}
-          regularHref={`/standings/football?season=${parent.id}`}
-          cupHref={cupId ? `/tournaments/${cupId}` : null}
-          superHref={superId ? `/tournaments/${superId}` : null}
-          active={season.competition_kind === "cup" ? "cup" : "super"}
+          leagueName={season.name}
+          tabs={[
+            { key: "league", href: `/standings/${season.sport?.slug ?? "football"}?season=${season.id}` },
+            ...cupStages.map((s) => ({ key: s, href: `/tournaments/${season.id}?stage=${s}` })),
+          ]}
+          active={stage}
         />
       );
     }
   }
 
   // Super Cup is a single decider, not a bracket — render its own layout.
-  if (season.competition_kind === "super_cup") {
+  if (stage === "super_cup") {
     const [{ data: matchRaw }, derived] = await Promise.all([
       supabase
         .from("matches")
         .select("*, home_team:teams!matches_home_team_id_fkey(*), away_team:teams!matches_away_team_id_fkey(*)")
         .eq("season_id", id)
+        .eq("stage", "super_cup")
         .order("scheduled_at", { ascending: true })
         .limit(1)
         .maybeSingle(),
@@ -152,7 +152,7 @@ export default async function PublicTournamentPage({ params }: PageProps) {
               <Trophy className="h-4 w-4" /> Super Cup
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-2.5">
-              {season.name}
+              {stageLabel("super_cup")} · {season.name}
               <SportIcon slug={season.sport?.slug} className="h-6 w-6 text-zinc-400" />
             </h1>
             {season.school?.name && <p className="mt-1.5 text-xs text-zinc-400">{season.school.name}</p>}
@@ -174,10 +174,10 @@ export default async function PublicTournamentPage({ params }: PageProps) {
   // matches played between teams sharing that group label. Reuses the league
   // standings engine, so points and tiebreakers stay identical everywhere.
   let groupTables: GroupTable[] = [];
-  if (season.competition_kind === "fa_cup") {
-    const [{ data: regRows }, { data: groupMatches }] = await Promise.all([
+  if (stage === "fa_cup") {
+    const [{ data: regRows }, { data: seasonMatches }] = await Promise.all([
       supabase.from("season_teams").select("group_label, team:teams(*)").eq("season_id", id),
-      supabase.from("matches").select("*").eq("season_id", id),
+      supabase.from("matches").select("*").eq("season_id", id).eq("stage", "fa_cup"),
     ]);
 
     const teamsByGroup = new Map<string, Team[]>();
@@ -192,7 +192,7 @@ export default async function PublicTournamentPage({ params }: PageProps) {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([label, groupTeams]) => {
         const ids = new Set(groupTeams.map((t) => t.id));
-        const within = ((groupMatches ?? []) as Match[]).filter(
+        const within = ((seasonMatches ?? []) as Match[]).filter(
           (m) => ids.has(m.home_team_id) && ids.has(m.away_team_id)
         );
         const rows = computeStandings({ teams: groupTeams, matches: within, season });
@@ -206,7 +206,8 @@ export default async function PublicTournamentPage({ params }: PageProps) {
 
   // Series-based competitions (phase-bb): basketball playoff rounds and
   // football championship series (ACWPL) share the sport-agnostic engine.
-  const playoffSeries: PlayoffSeries[] = await fetchSeasonSeries(supabase, id);
+  // Only relevant for the league's own bracket (basketball has no cup stages).
+  const playoffSeries: PlayoffSeries[] = stage === "league" ? await fetchSeasonSeries(supabase, id) : [];
   const usesSeries = playoffSeries.length > 0;
 
   let seriesChampion = null as PlayoffSeries["team_a"] | null;
@@ -222,6 +223,8 @@ export default async function PublicTournamentPage({ params }: PageProps) {
     : nodes.length > 0
       ? bracketChampion(nodes)
       : null;
+
+  const title = isEmbeddedStage ? `${stageLabel(stage)} · ${season.name}` : season.name;
 
   return (
     <div className="space-y-5">
@@ -241,10 +244,10 @@ export default async function PublicTournamentPage({ params }: PageProps) {
         </div>
         <div className="relative">
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-fenrix-volt mb-2">
-            <Trophy className="h-4 w-4" /> Knockout Tournament
+            <Trophy className="h-4 w-4" /> {isEmbeddedStage ? stageLabel(stage) : "Knockout Tournament"}
           </div>
           <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white flex items-center gap-2.5">
-            {season.name}
+            {title}
             <SportIcon slug={season.sport?.slug} className="h-6 w-6 text-zinc-400" />
           </h1>
           <p className="mt-1.5 flex items-center gap-1.5 text-xs text-zinc-400">

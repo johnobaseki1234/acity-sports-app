@@ -4,7 +4,8 @@ import { Trophy, GitFork } from "lucide-react";
 import { BracketSeedingPanel } from "@/components/admin/BracketSeedingPanel";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { computeStandings } from "@/lib/utils/standings";
-import type { Match, School, Season, Sport, Team } from "@/lib/supabase/types";
+import { matchStage, stageLabel } from "@/lib/competitions/labels";
+import type { CompetitionStage, Match, School, Season, Sport, Team } from "@/lib/supabase/types";
 
 type SeasonTeamRow = { season_id: string; team: Team | null };
 
@@ -19,7 +20,9 @@ export default async function TournamentsPage() {
         .eq("is_active", true)
         .order("name"),
       supabase.from("season_teams").select("season_id, team:teams(*)"),
-      supabase.from("tournament_nodes").select("season_id"),
+      // Every (season, stage) that has a bracket — a league season can carry
+      // several now that its cup stages live in the same row (phase-bt).
+      supabase.from("tournament_nodes").select("season_id, stage"),
       // Standalone tournaments seed from every active team, any school — not
       // just whatever's already rostered under one league.
       supabase.from("teams").select("*").eq("is_active", true).order("name"),
@@ -59,9 +62,28 @@ export default async function TournamentsPage() {
     }
   }
 
+  const nodeRows = (nodeSeasons ?? []) as { season_id: string; stage?: CompetitionStage | null }[];
+
+  // The seeding panel only cares whether THIS season already has its own
+  // (non-cup) bracket — a league's cup-stage brackets don't block seeding a
+  // standalone one, and vice versa.
   const hasBracket: Record<string, boolean> = {};
-  for (const row of nodeSeasons ?? []) hasBracket[row.season_id as string] = true;
-  const bracketSeasons = seasons.filter((s) => hasBracket[s.id]);
+  for (const row of nodeRows) if (matchStage(row) === "league") hasBracket[row.season_id] = true;
+
+  // "Existing brackets" lists every distinct (season, stage) — a league with
+  // an Agha Cup AND a Super Cup shows two rows, each linking to its own bracket.
+  const seasonById = new Map(seasons.map((s) => [s.id, s]));
+  const seenEntry = new Set<string>();
+  const bracketEntries = nodeRows
+    .map((row) => ({ season: seasonById.get(row.season_id), stage: matchStage(row) }))
+    .filter((e): e is { season: Season; stage: CompetitionStage } => !!e.season)
+    .filter((e) => {
+      const key = `${e.season.id}:${e.stage}`;
+      if (seenEntry.has(key)) return false;
+      seenEntry.add(key);
+      return true;
+    })
+    .sort((a, b) => a.season.name.localeCompare(b.season.name));
 
   return (
     <div className="space-y-6">
@@ -74,21 +96,21 @@ export default async function TournamentsPage() {
         advance automatically as results come in.
       </p>
 
-      {bracketSeasons.length > 0 && (
+      {bracketEntries.length > 0 && (
         <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-3xl overflow-hidden shadow-lg">
           <h2 className="px-5 pt-4 pb-2 font-bold text-sm text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">
             Existing brackets
           </h2>
           <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-            {bracketSeasons.map((s) => (
+            {bracketEntries.map(({ season: s, stage }) => (
               <Link
-                key={s.id}
-                href={`/admin/tournaments/${s.id}`}
+                key={`${s.id}:${stage}`}
+                href={stage === "league" ? `/admin/tournaments/${s.id}` : `/admin/tournaments/${s.id}?stage=${stage}`}
                 className="flex items-center gap-3 px-5 py-3.5 hover:bg-black/[0.03] dark:hover:bg-white/[0.03] transition"
               >
                 <SportIcon slug={s.sport?.slug} className="h-4 w-4 text-fenrix-volt shrink-0" />
                 <span className="font-bold text-sm text-zinc-900 dark:text-white flex-1">
-                  {s.name}
+                  {stage === "league" ? s.name : `${stageLabel(stage)} · ${s.name}`}
                   {s.is_tournament && (
                     <span className="ml-2 text-[10px] font-bold uppercase text-fenrix-volt bg-fenrix-volt/10 border border-fenrix-volt/25 px-1.5 py-0.5 rounded-full align-middle">
                       Standalone

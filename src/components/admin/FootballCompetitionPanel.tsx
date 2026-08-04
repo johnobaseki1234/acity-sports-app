@@ -15,9 +15,11 @@ type Props = {
   teamCount: number;
   qualified: StageTeam[]; // top 4 (by current standings)
   eliminated: StageTeam[]; // 5th–6th
-  cupSeasonId: string | null;
+  /** Whether this league's Agha Cup / Super Cup stage has been drawn yet
+   *  (phase-bt: both now live inside this same season, tagged by stage). */
+  cupDrawn: boolean;
   cupChampionName: string | null;
-  superSeasonId: string | null;
+  superDrawn: boolean;
   superParticipants: { a: string; b: string } | null;
   superChampionName: string | null;
 };
@@ -99,13 +101,13 @@ function AghaCupStage(props: Props) {
         </div>
       </div>
 
-      {props.cupSeasonId ? (
+      {props.cupDrawn ? (
         <div className="flex items-center justify-between gap-3 rounded-xl bg-fenrix-volt/[0.06] border border-fenrix-volt/20 px-3 py-2.5">
           <span className="text-sm font-bold text-zinc-900 dark:text-white inline-flex items-center gap-2">
             <Trophy className="h-4 w-4 text-fenrix-volt" />
             {props.cupChampionName ? `Champion: ${props.cupChampionName}` : "Agha Cup bracket drawn"}
           </span>
-          <Link href={`/admin/tournaments/${props.cupSeasonId}`} className="text-xs font-black text-fenrix-volt hover:underline">
+          <Link href={`/admin/tournaments/${props.leagueSeasonId}?stage=cup`} className="text-xs font-black text-fenrix-volt hover:underline">
             Manage bracket →
           </Link>
         </div>
@@ -162,16 +164,16 @@ function SuperCupStage(props: Props) {
               ? `Champion: ${props.superChampionName}`
               : `${props.superParticipants.a} vs ${props.superParticipants.b}`}
           </span>
-          <Link href={`/tournaments/${props.superSeasonId}`} className="text-xs font-black text-fenrix-volt hover:underline">
+          <Link href={`/tournaments/${props.leagueSeasonId}?stage=super_cup`} className="text-xs font-black text-fenrix-volt hover:underline">
             View →
           </Link>
         </div>
       ) : (
         <div className="space-y-3">
-          {props.superSeasonId && (
+          {props.superDrawn && (
             <div className="flex items-center justify-between gap-3 rounded-xl bg-white/5 border border-white/10 px-3 py-2">
               <span className="text-xs text-zinc-500">Empty Super Cup bracket is live — it fills once the cup is played.</span>
-              <Link href={`/tournaments/${props.superSeasonId}`} className="text-xs font-black text-fenrix-volt hover:underline">
+              <Link href={`/tournaments/${props.leagueSeasonId}?stage=super_cup`} className="text-xs font-black text-fenrix-volt hover:underline">
                 View empty bracket →
               </Link>
             </div>

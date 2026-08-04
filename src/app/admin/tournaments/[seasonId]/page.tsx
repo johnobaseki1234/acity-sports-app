@@ -6,12 +6,15 @@ import { BracketTree } from "@/components/admin/BracketTree";
 import { AdminSeriesBracket } from "@/components/admin/AdminSeriesBracket";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { fetchSeasonSeries } from "@/lib/series/fetchSeries";
-import type { PlayoffSeries, TournamentNode } from "@/lib/supabase/types";
+import { isCompetitionStage, stageLabel } from "@/lib/competitions/labels";
+import type { CompetitionStage, PlayoffSeries, TournamentNode } from "@/lib/supabase/types";
 
-type PageProps = { params: Promise<{ seasonId: string }> };
+type PageProps = { params: Promise<{ seasonId: string }>; searchParams: Promise<{ stage?: string }> };
 
-export default async function TournamentBracketPage({ params }: PageProps) {
+export default async function TournamentBracketPage({ params, searchParams }: PageProps) {
   const { seasonId } = await params;
+  const { stage: stageParam } = await searchParams;
+  const stage: CompetitionStage = isCompetitionStage(stageParam) ? stageParam : "league";
   const supabase = await createClient();
 
   const [{ data: season }, { data: nodesRaw }] = await Promise.all([
@@ -20,6 +23,9 @@ export default async function TournamentBracketPage({ params }: PageProps) {
       .from("tournament_nodes")
       .select("*, team_a:teams!tournament_nodes_team_a_id_fkey(*), team_b:teams!tournament_nodes_team_b_id_fkey(*), match:matches(*)")
       .eq("season_id", seasonId)
+      // A league season's cup stages (Agha Cup, Super Cup, etc.) share this
+      // season row (phase-bt) — the stage tag picks which bracket to show.
+      .eq("stage", stage)
       .order("round_number")
       .order("position"),
   ]);
@@ -28,7 +34,8 @@ export default async function TournamentBracketPage({ params }: PageProps) {
   const nodes = (nodesRaw ?? []) as unknown as TournamentNode[];
   // Series-based competitions (phase-bb) — basketball playoffs AND football
   // championship series (ACWPL) both use the sport-agnostic series engine.
-  const playoffSeries: PlayoffSeries[] = await fetchSeasonSeries(supabase, seasonId);
+  // Only relevant for the league's own (non-cup) bracket.
+  const playoffSeries: PlayoffSeries[] = stage === "league" ? await fetchSeasonSeries(supabase, seasonId) : [];
 
   return (
     <div className="space-y-6">
@@ -42,7 +49,7 @@ export default async function TournamentBracketPage({ params }: PageProps) {
       <div className="flex items-center gap-2.5">
         <Trophy className="h-6 w-6 text-fenrix-volt" strokeWidth={2} />
         <h1 className="text-2xl font-black tracking-tight text-zinc-900 dark:text-white flex items-center gap-2">
-          {season.name}
+          {stage === "league" ? season.name : `${stageLabel(stage)} · ${season.name}`}
           <SportIcon slug={season.sport?.slug} className="h-5 w-5 text-zinc-400" />
         </h1>
       </div>

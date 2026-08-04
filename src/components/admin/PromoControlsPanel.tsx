@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Timer, Megaphone, Loader2, Save } from "lucide-react";
+import { Timer, Megaphone, Loader2, Save, Radio } from "lucide-react";
 import { updateSiteSettings } from "@/app/admin/content/actions";
-import type { Season, SiteSettings } from "@/lib/supabase/types";
+import type { Match, Season, SiteSettings } from "@/lib/supabase/types";
 
 /** Stored UTC ISO → the local wall-time string a datetime-local input wants. */
 function toLocalInput(iso: string | null): string {
@@ -19,7 +19,15 @@ function toLocalInput(iso: string | null): string {
  * the featured-tournament flyer. Lives on the Media & Content page since both
  * are promotional homepage surfaces.
  */
-export function PromoControlsPanel({ settings, seasons }: { settings: SiteSettings; seasons: Season[] }) {
+export function PromoControlsPanel({
+  settings,
+  seasons,
+  bannerMatches,
+}: {
+  settings: SiteSettings;
+  seasons: Season[];
+  bannerMatches: Match[];
+}) {
   const router = useRouter();
   const [countdownOn, setCountdownOn] = useState(settings.is_countdown_active);
   const [targetAt, setTargetAt] = useState(toLocalInput(settings.countdown_target_time));
@@ -27,6 +35,7 @@ export function PromoControlsPanel({ settings, seasons }: { settings: SiteSettin
   const [tournamentId, setTournamentId] = useState(settings.featured_tournament_id ?? "");
   const [flyerImage, setFlyerImage] = useState(settings.flyer_image_url ?? "");
   const [flyerTitle, setFlyerTitle] = useState(settings.flyer_title ?? "");
+  const [matchId, setMatchId] = useState(settings.featured_match_id ?? "");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,6 +49,7 @@ export function PromoControlsPanel({ settings, seasons }: { settings: SiteSettin
     setTournamentId(settings.featured_tournament_id ?? "");
     setFlyerImage(settings.flyer_image_url ?? "");
     setFlyerTitle(settings.flyer_title ?? "");
+    setMatchId(settings.featured_match_id ?? "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settings.updated_at]);
 
@@ -51,7 +61,8 @@ export function PromoControlsPanel({ settings, seasons }: { settings: SiteSettin
     label !== settings.countdown_label ||
     tournamentId !== (settings.featured_tournament_id ?? "") ||
     flyerImage !== (settings.flyer_image_url ?? "") ||
-    flyerTitle !== (settings.flyer_title ?? "");
+    flyerTitle !== (settings.flyer_title ?? "") ||
+    matchId !== (settings.featured_match_id ?? "");
 
   async function save() {
     setError("");
@@ -65,6 +76,7 @@ export function PromoControlsPanel({ settings, seasons }: { settings: SiteSettin
         featured_tournament_id: tournamentId || null,
         flyer_image_url: flyerImage || null,
         flyer_title: flyerTitle || null,
+        featured_match_id: matchId || null,
       });
       if (res.error) {
         setError(res.error);
@@ -136,6 +148,32 @@ export function PromoControlsPanel({ settings, seasons }: { settings: SiteSettin
               placeholder="e.g. College tournament kickoff in"
             />
           </div>
+        </div>
+      </div>
+
+      <div className="border-t border-zinc-100 dark:border-white/5" />
+
+      {/* Marquee match banner */}
+      <div className="space-y-3">
+        <span className="inline-flex items-center gap-2 text-sm font-bold text-zinc-900 dark:text-white">
+          <Radio className="h-4 w-4 text-fenrix-volt" /> Homepage marquee match
+        </span>
+        <div>
+          <label className="label">Lead with</label>
+          <select className="input" value={matchId} onChange={(e) => setMatchId(e.target.value)}>
+            <option value="">Auto — live match, then next kickoff</option>
+            {bannerMatches.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.status === "live" || m.status === "halftime" ? "🔴 " : ""}
+                {m.home_team?.short_name ?? "TBD"} vs {m.away_team?.short_name ?? "TBD"} — {m.season?.name ?? ""}
+              </option>
+            ))}
+          </select>
+          <p className="text-[11px] text-zinc-400 mt-1">
+            {bannerMatches.length === 0
+              ? "No live or today's matches to pin right now — the banner will use auto-selection."
+              : "Overrides which match leads Home when more than one is live or on today's board. Only matches still on today's board are listed — the pin clears itself once the game drops off."}
+          </p>
         </div>
       </div>
 

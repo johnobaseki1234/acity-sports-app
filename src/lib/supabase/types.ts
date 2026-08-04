@@ -31,6 +31,9 @@ export type Season = {
     points_win: number;
     points_draw: number;
     points_loss: number;
+    /** Cup stages this league runs inside its own season (phase-bt), e.g.
+     *  ["cup","super_cup"] for ACPL or ["fa_cup","champions_league"] for AFA. */
+    stages?: CompetitionStage[];
   };
   /** Ambassador-provisioned team size for football (9/10/11-aside); null = sport default (phase-l). */
   squad_size?: number | null;
@@ -141,6 +144,10 @@ export type MatchStatus =
   | "postponed"
   | "cancelled";
 
+/** One league season hosts multiple competitions (phase-bt): the league itself
+ *  plus any cup stages. 'league' is the default for every ordinary fixture. */
+export type CompetitionStage = "league" | "cup" | "super_cup" | "fa_cup" | "champions_league";
+
 export type Match = {
   id: string;
   season_id: string;
@@ -164,6 +171,10 @@ export type Match = {
   /** Classification (phase-ad): friendlies score live like any match but never
    *  touch standings, leaderboards, or brackets. */
   match_type?: "league" | "tournament" | "friendly";
+  /** Competition stage inside a single league season (phase-bt): 'league' for
+   *  regular fixtures, or the cup competition this match belongs to. Absent on
+   *  rows read before the migration — always coalesce to 'league'. */
+  stage?: CompetitionStage | null;
   /** Basketball playoff series linkage (phase-bb): set when this match is one
    *  game of a best-of-N series. game_number is 1-based within the series. */
   playoff_series_id?: string | null;
@@ -353,6 +364,8 @@ export type Substitution = {
 export type TournamentNode = {
   id: string;
   season_id: string;
+  /** Which competition stage of the season this bracket belongs to (phase-bt). */
+  stage?: CompetitionStage | null;
   round_number: number;
   position: number;
   team_a_id: string | null;
@@ -439,6 +452,9 @@ export type SiteSettings = {
   featured_tournament_id: string | null;
   flyer_image_url: string | null;
   flyer_title: string | null;
+  /** Admin-pinned match for Home's marquee banner — wins over the auto-picked
+   *  live/next match while it's still on today's board. */
+  featured_match_id: string | null;
   /** League-office switch gating coach transfer invites (phase-af). */
   transfer_window_open?: boolean;
   updated_at: string;

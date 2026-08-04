@@ -6,6 +6,7 @@ import { Radio, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate, formatMatchTime, periodShortTag } from "@/lib/utils/match";
+import { matchCompetitionName } from "@/lib/competitions/labels";
 import type { Match, Team } from "@/lib/supabase/types";
 
 /**
@@ -68,7 +69,7 @@ export function MarqueeMatch({ match: initial }: { match: Match }) {
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <SportIcon slug={match.season?.sport?.slug} className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
               <span className="truncate text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                {match.match_type === "friendly" ? "Friendly" : match.season?.name ?? "Fixture"}
+                {match.match_type === "friendly" ? "Friendly" : matchCompetitionName(match) || "Fixture"}
               </span>
             </span>
             {isLive ? (

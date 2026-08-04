@@ -6,6 +6,7 @@ import { Radio } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/match";
+import { matchCompetitionName } from "@/lib/competitions/labels";
 import { FootballMatchHero } from "./FootballMatchHero";
 import type { Match, MatchEvent, Player, Sport, Team } from "@/lib/supabase/types";
 
@@ -157,14 +158,14 @@ export function MatchHeader({
             <MetaRun
               className="fx-meta min-w-0 sm:hidden"
               parts={[
-                match.season?.name,
+                matchCompetitionName(match),
                 knockoutRound ?? (match.matchday ? `MD ${match.matchday}` : null),
               ]}
             />
             <MetaRun
               className="fx-meta hidden min-w-0 sm:inline-flex"
               parts={[
-                match.season?.name,
+                matchCompetitionName(match),
                 knockoutRound ?? (match.matchday ? `Matchday ${match.matchday}` : null),
                 match.venue,
               ]}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate, formatMatchTime, periodShortTag } from "@/lib/utils/match";
+import { matchCompetitionName } from "@/lib/competitions/labels";
 import type { Match } from "@/lib/supabase/types";
 
 type Props = { matches: Match[] };
@@ -116,7 +117,7 @@ function TapeCard({ match }: { match: Match }) {
       <div className="flex items-center gap-1.5 mb-2.5">
         <SportIcon slug={match.season?.sport?.slug} className="h-3.5 w-3.5 text-zinc-500 shrink-0" />
         <span className="truncate text-[10px] font-bold uppercase tracking-wide text-zinc-500">
-          {match.match_type === "friendly" ? "Friendly" : match.season?.name ?? "Fixture"}
+          {match.match_type === "friendly" ? "Friendly" : matchCompetitionName(match) || "Fixture"}
         </span>
       </div>
 

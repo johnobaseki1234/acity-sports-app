@@ -17,9 +17,9 @@ import {
   type LedgerEvent,
   type LineupStarter,
 } from "@/lib/stats/competitionStats";
-import { competitionLabel, competitionOrder } from "@/lib/competitions/labels";
+import { stageLabel, stageOrder, seasonCupStages } from "@/lib/competitions/labels";
 import { fetchInChunks } from "@/lib/supabase/batch";
-import type { Season } from "@/lib/supabase/types";
+import type { CompetitionStage, Season } from "@/lib/supabase/types";
 
 type StatRow = Record<string, any>;
 
@@ -172,12 +172,13 @@ function LeagueLeadersContent() {
   const defaultSeason = followedSeasons[0] ?? seasons[0] ?? null;
   const activeSeason = seasons.find((s) => s.id === activeLeagueId) ?? defaultSeason;
 
-  // ── Competition stages (phase-bf) ──────────────────────────────────────────
-  // A league season may spawn cup / super-cup child seasons. Their stats belong
-  // to the parent competition but must stay SEPARATE from the league's, so we
-  // aggregate from the event ledger per competition rather than reusing the
-  // career-wide player_stats view (which has no season dimension).
-  const [stages, setStages] = useState<Season[]>([]);
+  // ── Competition stages (phase-bt) ──────────────────────────────────────────
+  // A league season may run cup / super-cup stages inside itself, tagged on
+  // matches/tournament_nodes. Their stats belong to the parent competition but
+  // must stay SEPARATE from the league's, so we aggregate from the event
+  // ledger per stage rather than reusing the career-wide player_stats view
+  // (which has no season dimension).
+  const [stages, setStages] = useState<CompetitionStage[]>([]);
   const [competition, setCompetition] = useState<string>("league");
   const [compRows, setCompRows] = useState<CompetitionStatRow[] | null>(null);
   const [compLoading, setCompLoading] = useState(false);
@@ -196,11 +197,11 @@ function LeagueLeadersContent() {
     }
     let cancelled = false;
     supabase
-      .from("seasons")
-      .select("*, sport:sports(*)")
-      .eq("parent_season_id", activeSeasonId)
+      .from("matches")
+      .select("stage")
+      .eq("season_id", activeSeasonId)
       .then(({ data }) => {
-        if (!cancelled) setStages((data ?? []) as Season[]);
+        if (!cancelled) setStages(seasonCupStages(null, (data ?? []) as { stage?: CompetitionStage | null }[]));
       });
     return () => {
       cancelled = true;
@@ -209,34 +210,31 @@ function LeagueLeadersContent() {
   }, [activeSeasonId]);
 
   // Load ledger-derived stats for whichever competition is selected.
-  const stageKey = stages.map((s) => s.id).join(",");
-
   useEffect(() => {
-    if (!activeSeasonId || !stageKey) {
+    if (!activeSeasonId) {
       setCompRows(null);
       return;
     }
-    const stageIds = stageKey.split(",");
-    const seasonIds =
-      competition === "league"
-        ? [activeSeasonId]
-        : competition === "all"
-          ? [activeSeasonId, ...stageIds]
-          : [competition];
 
     let cancelled = false;
     setCompLoading(true);
     (async () => {
-      const { data: matchRows } = await supabase
+      let matchQuery = supabase
         .from("matches")
-        .select("id")
-        .in("season_id", seasonIds)
+        .select("id, stage")
+        .eq("season_id", activeSeasonId)
         // Only finished matches count — same rule as the player_stats view.
         // Without this, a LIVE match's in-progress events leaked onto the
         // competition leaderboards while the career view ignored them, so the
         // two surfaces disagreed for the duration of every live game.
         .eq("status", "finished")
         .neq("match_type", "friendly");
+      // "All Competitions" pulls every stage of this season; a named stage (or
+      // the default "league") filters down to just that one.
+      if (competition !== "all") {
+        matchQuery = matchQuery.eq("stage", competition);
+      }
+      const { data: matchRows } = await matchQuery;
       const matchIds = new Set((matchRows ?? []).map((m) => m.id as string));
       if (matchIds.size === 0) {
         if (!cancelled) {
@@ -273,7 +271,7 @@ function LeagueLeadersContent() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSeasonId, stageKey, competition, dataVersion]);
+  }, [activeSeasonId, competition, dataVersion]);
 
   // Team ids rostered under the selected (or followed) league(s) — scopes
   // player_stats (a career-wide aggregate with no season_id) down accordingly.
@@ -421,13 +419,13 @@ function LeagueLeadersContent() {
                   <CompetitionTab label="League" active={competition === "league"} onClick={() => setCompetition("league")} />
                   {stages
                     .slice()
-                    .sort((a, b) => competitionOrder(a) - competitionOrder(b))
+                    .sort((a, b) => stageOrder(a) - stageOrder(b))
                     .map((s) => (
                       <CompetitionTab
-                        key={s.id}
-                        label={competitionLabel(s)}
-                        active={competition === s.id}
-                        onClick={() => setCompetition(s.id)}
+                        key={s}
+                        label={stageLabel(s)}
+                        active={competition === s}
+                        onClick={() => setCompetition(s)}
                       />
                     ))}
                   <CompetitionTab label="All Competitions" active={competition === "all"} onClick={() => setCompetition("all")} />

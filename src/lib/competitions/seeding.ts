@@ -7,13 +7,20 @@
  * finishes, whoever the scorer is). Server actions in
  * `app/admin/competitions/actions.ts` are thin wrappers over these.
  *
+ * Phase-bt: cup competitions no longer live in child `seasons` rows. Every
+ * bracket node and fixture is written into the LEAGUE season itself, tagged
+ * with a `stage` ('cup' | 'super_cup' | 'fa_cup' | 'champions_league'), so
+ * "ACPL Season 1" is one record containing its league, its Agha Cup and its
+ * Super Cup.
+ *
  * Football only — single fixture per bracket node. The basketball best-of-N
  * playoff series engine is deliberately NOT touched by anything in this file.
  */
 
 import { computeStandings } from "@/lib/utils/standings";
 import { crossOverSemifinals } from "@/lib/football/groupStage";
-import type { Match, Season, Team } from "@/lib/supabase/types";
+import { matchStage, seasonCupStages, stageLabel } from "@/lib/competitions/labels";
+import type { CompetitionStage, Match, Season, Team } from "@/lib/supabase/types";
 
 // The shape both the server and admin clients satisfy. Kept loose on purpose —
 // typing it to one client would defeat the injection.
@@ -35,7 +42,8 @@ function shuffle<T>(input: readonly T[]): T[] {
   return a;
 }
 
-/** Ranked team ids (best first) from a season's standings. */
+/** Ranked team ids (best first) from a season's LEAGUE-stage standings. Cup
+ *  games inside the same season never influence the league table. */
 export async function rankedTeamIds(supabase: AnySupabase, season: Season): Promise<string[]> {
   const [{ data: teamRows }, { data: matchRows }] = await Promise.all([
     supabase.from("season_teams").select("team:teams(*)").eq("season_id", season.id),
@@ -49,11 +57,12 @@ export async function rankedTeamIds(supabase: AnySupabase, season: Season): Prom
   const teams = (teamRows ?? [])
     .map((r: { team: unknown }) => firstOf(r.team as Team | Team[]))
     .filter((t: Team | undefined): t is Team => !!t && t.is_active !== false);
-  const table = computeStandings({ teams, matches: (matchRows ?? []) as Match[], season });
+  const leagueMatches = ((matchRows ?? []) as Match[]).filter((m) => matchStage(m) === "league");
+  const table = computeStandings({ teams, matches: leagueMatches, season });
   return table.map((row) => row.team_id);
 }
 
-/** True when every real fixture in a season is finished (and there is at least one). */
+/** True when every real fixture in the list is finished (and there is at least one). */
 export function allFinished(matches: { status: string; match_type?: string | null; playoff_series_id?: string | null }[]): boolean {
   const real = matches.filter((m) => m.match_type !== "friendly" && !m.playoff_series_id);
   return real.length > 0 && real.every((m) => m.status === "finished");
@@ -63,12 +72,13 @@ export function allFinished(matches: { status: string; match_type?: string | nul
 async function fixtureForNode(
   supabase: AnySupabase,
   nodeId: string,
-  f: { seasonId: string; homeId: string; awayId: string; at: Date; venue: string; matchday: number }
+  f: { seasonId: string; stage: CompetitionStage; homeId: string; awayId: string; at: Date; venue: string; matchday: number }
 ): Promise<void> {
   const { data: match } = await supabase
     .from("matches")
     .insert({
       season_id: f.seasonId,
+      stage: f.stage,
       home_team_id: f.homeId,
       away_team_id: f.awayId,
       scheduled_at: f.at.toISOString(),
@@ -85,14 +95,21 @@ async function fixtureForNode(
 /** Both legs of a two-legged tie; leg 2 reverses home advantage. */
 async function twoLeggedFixtures(
   supabase: AnySupabase,
-  node: { id: string; season_id: string; team_a_id: string; team_b_id: string; round_number: number },
+  node: { id: string; season_id: string; stage: CompetitionStage; team_a_id: string; team_b_id: string; round_number: number },
   firstLegAt: Date,
   venue: string,
   daysBetweenLegs = 7
 ): Promise<void> {
   const leg2At = new Date(firstLegAt);
   leg2At.setDate(leg2At.getDate() + daysBetweenLegs);
-  const base = { season_id: node.season_id, venue, status: "scheduled", match_type: "league", matchday: node.round_number };
+  const base = {
+    season_id: node.season_id,
+    stage: node.stage,
+    venue,
+    status: "scheduled",
+    match_type: "league",
+    matchday: node.round_number,
+  };
 
   const { data: leg1 } = await supabase
     .from("matches")
@@ -109,52 +126,49 @@ async function twoLeggedFixtures(
   }
 }
 
-/** True if the season already has a bracket. */
-async function hasBracket(supabase: AnySupabase, seasonId: string): Promise<boolean> {
+/** True if the season already has a bracket for this stage. */
+async function hasStageBracket(supabase: AnySupabase, seasonId: string, stage: CompetitionStage): Promise<boolean> {
   const { count } = await supabase
     .from("tournament_nodes")
     .select("id", { count: "exact", head: true })
-    .eq("season_id", seasonId);
+    .eq("season_id", seasonId)
+    .eq("stage", stage);
   return (count ?? 0) > 0;
 }
 
-/** Refuses to (re)seed a competition that already has a played game. */
-async function assertNothingPlayed(supabase: AnySupabase, seasonId: string): Promise<SeedResult> {
-  const { data } = await supabase.from("matches").select("id, status").eq("season_id", seasonId);
-  const played = (data ?? []).filter((m: { status: string }) => m.status !== "scheduled");
-  if (played.length > 0) return { ok: false, error: `${played.length} game(s) already played — it can't be reseeded.` };
-  const stale = (data ?? []).map((m: { id: string }) => m.id);
+/** Refuses to (re)seed a stage that already has a played game; clears any
+ *  stale scheduled fixtures + nodes for that stage only. */
+async function assertStageNotPlayed(supabase: AnySupabase, seasonId: string, stage: CompetitionStage): Promise<SeedResult> {
+  const { data } = await supabase.from("matches").select("id, status, stage").eq("season_id", seasonId);
+  const inStage = ((data ?? []) as { id: string; status: string; stage?: CompetitionStage | null }[]).filter(
+    (m) => matchStage(m) === stage
+  );
+  const played = inStage.filter((m) => m.status !== "scheduled");
+  if (played.length > 0) return { ok: false, error: `${played.length} ${stageLabel(stage)} game(s) already played — it can't be reseeded.` };
+  const stale = inStage.map((m) => m.id);
   if (stale.length > 0) await supabase.from("matches").delete().in("id", stale);
-  await supabase.from("tournament_nodes").delete().eq("season_id", seasonId);
+  await supabase.from("tournament_nodes").delete().eq("season_id", seasonId).eq("stage", stage);
   return { ok: true };
 }
 
-/** Registers teams into a season (no-op for ones already registered). */
-async function enrol(supabase: AnySupabase, seasonId: string, teamIds: string[]): Promise<void> {
-  await supabase
-    .from("season_teams")
-    .upsert(teamIds.map((team_id) => ({ season_id: seasonId, team_id })), {
-      onConflict: "season_id,team_id",
-      ignoreDuplicates: true,
-    });
-}
-
 /**
- * A simple 4-team knockout: two semifinals feeding one final. Used by the Agha
- * Cup (randomised top 4) and the FA Cup knockout (cross-over from groups).
- * Semi at position 0 fills the final's A slot, position 1 fills B — matching
- * the phase-aa trigger's even/odd rule.
+ * A simple 4-team knockout: two semifinals feeding one final, written into the
+ * league season under the given stage. Used by the Agha Cup (randomised top 4)
+ * and the FA Cup knockout (cross-over from groups). Semi at position 0 fills
+ * the final's A slot, position 1 fills B — matching the phase-aa trigger's
+ * even/odd rule.
  */
 async function seedFourTeamKnockout(
   supabase: AnySupabase,
   seasonId: string,
+  stage: CompetitionStage,
   pairs: [string, string][],
   at: Date,
   venue: string
 ): Promise<SeedResult> {
   const { data: finalNode, error } = await supabase
     .from("tournament_nodes")
-    .insert({ season_id: seasonId, round_number: 2, position: 0 })
+    .insert({ season_id: seasonId, stage, round_number: 2, position: 0 })
     .select("id")
     .single();
   if (error || !finalNode) return { ok: false, error: error?.message ?? "Failed to create the final." };
@@ -165,6 +179,7 @@ async function seedFourTeamKnockout(
       .from("tournament_nodes")
       .insert({
         season_id: seasonId,
+        stage,
         round_number: 1,
         position: i,
         team_a_id: a,
@@ -176,53 +191,17 @@ async function seedFourTeamKnockout(
       .select("id")
       .single();
     if (semiErr || !semi) {
-      await supabase.from("tournament_nodes").delete().eq("season_id", seasonId);
+      // Roll back only this stage's nodes — never another competition's bracket.
+      await supabase.from("tournament_nodes").delete().eq("season_id", seasonId).eq("stage", stage);
       return { ok: false, error: semiErr?.message ?? "Failed to create a semifinal." };
     }
-    await fixtureForNode(supabase, semi.id, { seasonId, homeId: a, awayId: b, at, venue, matchday: 1 });
+    await fixtureForNode(supabase, semi.id, { seasonId, stage, homeId: a, awayId: b, at, venue, matchday: 1 });
   }
   return { ok: true };
 }
 
-/** Finds a linked child season by competition_kind, creating it (empty) if missing. */
-async function findOrCreateChild(
-  supabase: AnySupabase,
-  league: Season,
-  kind: "cup" | "champions_league" | "super_cup",
-  namePrefix: string
-): Promise<{ id: string } | null> {
-  const { data: existing } = await supabase
-    .from("seasons")
-    .select("id")
-    .eq("parent_season_id", league.id)
-    .eq("competition_kind", kind)
-    .maybeSingle();
-  if (existing?.id) return existing;
-
-  const { data: created, error } = await supabase
-    .from("seasons")
-    .insert({
-      name: `${namePrefix} · ${league.name}`,
-      sport_id: league.sport_id,
-      school_id: league.school_id ?? null,
-      start_date: league.start_date,
-      end_date: league.end_date,
-      is_active: true,
-      is_tournament: true,
-      competition_kind: kind,
-      parent_season_id: league.id,
-      standings_config: { points_win: 0, points_draw: 0, points_loss: 0 },
-      playoff_format: "best_of_3", // ignored for football; column is NOT NULL
-    })
-    .select("id")
-    .single();
-  if (error || !created) return null;
-  return created;
-}
-
-/** Agha Cup — randomised single-elim knockout of the league's top 4. Creates
- *  the cup season on first run if it doesn't exist yet (an admin can press
- *  "Draw" without pre-provisioning a season). */
+/** Agha Cup — randomised single-elim knockout of the league's top 4, seeded
+ *  straight into the league season under stage 'cup'. */
 export async function seedAghaCup(
   supabase: AnySupabase,
   league: Season,
@@ -232,32 +211,32 @@ export async function seedAghaCup(
   const ranked = await rankedTeamIds(supabase, league);
   if (ranked.length < 4) return { ok: false, error: "Need at least 4 ranked teams to seed the Agha Cup." };
 
-  const cup = await findOrCreateChild(supabase, league, "cup", "Agha Cup");
-  if (!cup) return { ok: false, error: "Could not resolve the Agha Cup season." };
-
-  const guard = await assertNothingPlayed(supabase, cup.id);
+  const guard = await assertStageNotPlayed(supabase, league.id, "cup");
   if (!guard.ok) return guard;
 
   const draw = shuffle(ranked.slice(0, 4));
-  await enrol(supabase, cup.id, draw);
-  return seedFourTeamKnockout(supabase, cup.id, [[draw[0], draw[1]], [draw[2], draw[3]]], at, venue);
+  return seedFourTeamKnockout(supabase, league.id, "cup", [[draw[0], draw[1]], [draw[2], draw[3]]], at, venue);
 }
 
 /**
  * FA Cup knockout — cross-over semifinals seeded from the finished group
  * tables (A1 v B2, B1 v A2), so the group winners can only meet in the final.
- * Group fixtures live in the same season, so the knockout nodes are added
- * alongside them rather than wiping anything.
+ * Group fixtures live in the same season under the same stage, so the knockout
+ * nodes are added alongside them rather than wiping anything.
  */
 export async function seedFaCupKnockout(
   supabase: AnySupabase,
-  cup: Season,
+  league: Season,
   at: Date,
   venue: string
 ): Promise<SeedResult> {
-  const [{ data: regRows }, { data: cupMatches }] = await Promise.all([
-    supabase.from("season_teams").select("group_label, team:teams(*)").eq("season_id", cup.id),
-    supabase.from("matches").select("*").eq("season_id", cup.id),
+  if (await hasStageBracket(supabase, league.id, "fa_cup")) {
+    return { ok: false, error: "The FA Cup knockout is already seeded." };
+  }
+
+  const [{ data: regRows }, { data: seasonMatches }] = await Promise.all([
+    supabase.from("season_teams").select("group_label, team:teams(*)").eq("season_id", league.id),
+    supabase.from("matches").select("*").eq("season_id", league.id),
   ]);
 
   const teamsByGroup = new Map<string, Team[]>();
@@ -269,7 +248,7 @@ export async function seedFaCupKnockout(
   }
   if (teamsByGroup.size < 2) return { ok: false, error: "No group stage has been drawn yet." };
 
-  const matches = (cupMatches ?? []) as Match[];
+  const matches = ((seasonMatches ?? []) as Match[]).filter((m) => matchStage(m) === "fa_cup");
 
   const standings: Record<string, string[]> = {};
   for (const [label, teams] of teamsByGroup) {
@@ -278,7 +257,7 @@ export async function seedFaCupKnockout(
     if (within.length === 0 || !within.every((m) => m.status === "finished")) {
       return { ok: false, error: "Group stage isn't finished yet." };
     }
-    standings[label] = computeStandings({ teams, matches: within, season: cup }).map((r) => r.team_id);
+    standings[label] = computeStandings({ teams, matches: within, season: league }).map((r) => r.team_id);
   }
 
   const seeded = crossOverSemifinals(standings, 2);
@@ -289,7 +268,7 @@ export async function seedFaCupKnockout(
     [seeded[0].teamId, seeded[1].teamId],
     [seeded[2].teamId, seeded[3].teamId],
   ];
-  return seedFourTeamKnockout(supabase, cup.id, pairs, at, venue);
+  return seedFourTeamKnockout(supabase, league.id, "fa_cup", pairs, at, venue);
 }
 
 // Champions League qualifying layout — see the phase-BH note: odd positions so
@@ -299,7 +278,8 @@ const CL_QUALIFIERS = [
   { position: 3, hi: 3, lo: 5, semiPosition: 1 }, // 4th v 6th → semi 2
 ];
 
-/** Champions League — top 2 into two-legged semis, 3v5 / 4v6 qualifiers. */
+/** Champions League — top 2 into two-legged semis, 3v5 / 4v6 qualifiers,
+ *  written into the league season under stage 'champions_league'. */
 export async function seedChampionsLeague(
   supabase: AnySupabase,
   league: Season,
@@ -311,17 +291,14 @@ export async function seedChampionsLeague(
     return { ok: false, error: `Need 6 ranked teams for the Champions League (have ${ranked.length}).` };
   }
 
-  const cl = await findOrCreateChild(supabase, league, "champions_league", "Champions League");
-  if (!cl) return { ok: false, error: "Could not resolve the Champions League season." };
-
-  const guard = await assertNothingPlayed(supabase, cl.id);
+  const guard = await assertStageNotPlayed(supabase, league.id, "champions_league");
   if (!guard.ok) return guard;
 
-  await enrol(supabase, cl.id, ranked.slice(0, 6));
+  const stage: CompetitionStage = "champions_league";
 
   const { data: finalNode, error: finalErr } = await supabase
     .from("tournament_nodes")
-    .insert({ season_id: cl.id, round_number: 3, position: 0 })
+    .insert({ season_id: league.id, stage, round_number: 3, position: 0 })
     .select("id")
     .single();
   if (finalErr || !finalNode) return { ok: false, error: finalErr?.message ?? "Failed to create the final." };
@@ -331,7 +308,8 @@ export async function seedChampionsLeague(
     const { data: semi, error } = await supabase
       .from("tournament_nodes")
       .insert({
-        season_id: cl.id,
+        season_id: league.id,
+        stage,
         round_number: 2,
         position,
         team_a_id: ranked[position],
@@ -342,7 +320,7 @@ export async function seedChampionsLeague(
       .select("id")
       .single();
     if (error || !semi) {
-      await supabase.from("tournament_nodes").delete().eq("season_id", cl.id);
+      await supabase.from("tournament_nodes").delete().eq("season_id", league.id).eq("stage", stage);
       return { ok: false, error: error?.message ?? "Failed to create a semifinal." };
     }
     semiIdByPosition.set(position, semi.id);
@@ -352,7 +330,8 @@ export async function seedChampionsLeague(
     const { data: node, error } = await supabase
       .from("tournament_nodes")
       .insert({
-        season_id: cl.id,
+        season_id: league.id,
+        stage,
         round_number: 1,
         position: slot.position,
         team_a_id: ranked[slot.hi],
@@ -364,11 +343,12 @@ export async function seedChampionsLeague(
       .select("id")
       .single();
     if (error || !node) {
-      await supabase.from("tournament_nodes").delete().eq("season_id", cl.id);
+      await supabase.from("tournament_nodes").delete().eq("season_id", league.id).eq("stage", stage);
       return { ok: false, error: error?.message ?? "Failed to create a qualifier." };
     }
     await fixtureForNode(supabase, node.id, {
-      seasonId: cl.id,
+      seasonId: league.id,
+      stage,
       homeId: ranked[slot.hi],
       awayId: ranked[slot.lo],
       at,
@@ -388,6 +368,10 @@ export async function seedChampionsLeague(
  *  3. Schedule any bracket node whose two teams have now resolved (including
  *     both legs of a two-legged tie) — this is what makes brackets fill
  *     themselves after the phase-aa trigger writes a winner into a parent slot.
+ *
+ * Which stages a league runs comes from `standings_config.stages` (declared by
+ * the migration / the admin draw buttons), plus any stage that already has
+ * matches on the season.
  */
 export async function runProgression(
   supabase: AnySupabase,
@@ -395,7 +379,8 @@ export async function runProgression(
   opts: { nextRoundAt?: string; venue?: string } = {}
 ): Promise<SeedResult> {
   // Callers pass whichever season the finished match belonged to; walk up to
-  // the league that owns the lifecycle.
+  // the league that owns the lifecycle (a no-op post-migration, kept so any
+  // straggler child season resolves correctly).
   const { data: given } = await supabase
     .from("seasons")
     .select("id, parent_season_id")
@@ -410,22 +395,24 @@ export async function runProgression(
     .maybeSingle();
   const league = leagueRow as Season | null;
   if (!league) return { ok: false, error: "Season not found." };
+  // Standalone tournaments (and friendlies containers) have no league
+  // lifecycle to advance — their brackets are managed from /admin/tournaments.
+  // Matches the pre-phase-bt behaviour, where only child competitions of a
+  // league were ever auto-progressed.
+  if (league.is_tournament || league.is_friendlies) {
+    return { ok: true, message: "Standalone tournament — nothing to auto-advance." };
+  }
 
-  const { data: leagueMatches } = await supabase
+  const { data: seasonMatchesRaw } = await supabase
     .from("matches")
-    .select("id, status, scheduled_at, match_type, playoff_series_id")
+    .select("*")
     .eq("season_id", league.id);
-  const fixtures = (leagueMatches ?? []) as {
-    status: string;
-    scheduled_at: string;
-    match_type?: string | null;
-    playoff_series_id?: string | null;
-  }[];
-  const leagueComplete = allFinished(fixtures);
+  const seasonMatches = (seasonMatchesRaw ?? []) as Match[];
+  const leagueComplete = allFinished(seasonMatches.filter((m) => matchStage(m) === "league"));
 
   const anchor = (() => {
     if (opts.nextRoundAt && !Number.isNaN(new Date(opts.nextRoundAt).getTime())) return new Date(opts.nextRoundAt);
-    const times = fixtures.map((m) => new Date(m.scheduled_at).getTime()).filter((t) => !Number.isNaN(t));
+    const times = seasonMatches.map((m) => new Date(m.scheduled_at).getTime()).filter((t) => !Number.isNaN(t));
     const base = times.length > 0 ? new Date(Math.max(...times)) : new Date();
     base.setDate(base.getDate() + 7);
     base.setHours(16, 0, 0, 0);
@@ -434,69 +421,67 @@ export async function runProgression(
   const venue = opts.venue?.trim() || "TBD";
   const done: string[] = [];
 
-  const { data: childRows } = await supabase
-    .from("seasons")
-    .select("*")
-    .eq("parent_season_id", league.id);
-  const children = (childRows ?? []) as Season[];
+  const stages = seasonCupStages(league, seasonMatches);
 
-  // 1 + 2. Seed child competitions whose prerequisites are met.
-  for (const child of children) {
-    if (await hasBracket(supabase, child.id)) continue;
+  // 1 + 2. Seed stages whose prerequisites are met. Super Cup stays a manual
+  // admin action (setupSuperCup) — it needs a decided cup final AND a date.
+  for (const stage of stages) {
+    if (await hasStageBracket(supabase, league.id, stage)) continue;
 
     let res: SeedResult | null = null;
-    if (child.competition_kind === "cup" && leagueComplete) {
+    if (stage === "cup" && leagueComplete) {
       res = await seedAghaCup(supabase, league, anchor, venue);
-    } else if (child.competition_kind === "champions_league" && leagueComplete) {
+    } else if (stage === "champions_league" && leagueComplete) {
       res = await seedChampionsLeague(supabase, league, anchor, venue);
-    } else if (child.competition_kind === "fa_cup") {
+    } else if (stage === "fa_cup") {
       // The FA Cup runs independently of the league — its knockout unlocks as
       // soon as its own group stage finishes.
-      res = await seedFaCupKnockout(supabase, child, anchor, venue);
+      res = await seedFaCupKnockout(supabase, league, anchor, venue);
     }
-    if (res?.ok) done.push(`seeded ${child.name}`);
+    if (res?.ok) done.push(`seeded the ${stageLabel(stage)}`);
   }
 
   // 3. Schedule bracket nodes whose feeders have resolved.
-  for (const child of children) {
-    const { data: nodes } = await supabase
-      .from("tournament_nodes")
-      .select("id, season_id, round_number, team_a_id, team_b_id, match_id, leg2_match_id, two_legged")
-      .eq("season_id", child.id);
+  const { data: nodes } = await supabase
+    .from("tournament_nodes")
+    .select("id, season_id, stage, round_number, team_a_id, team_b_id, match_id, leg2_match_id, two_legged")
+    .eq("season_id", league.id);
 
-    for (const node of (nodes ?? []) as {
-      id: string;
-      season_id: string;
-      round_number: number;
-      team_a_id: string | null;
-      team_b_id: string | null;
-      match_id: string | null;
-      two_legged: boolean;
-    }[]) {
-      if (!node.team_a_id || !node.team_b_id || node.match_id) continue;
+  for (const node of (nodes ?? []) as {
+    id: string;
+    season_id: string;
+    stage?: CompetitionStage | null;
+    round_number: number;
+    team_a_id: string | null;
+    team_b_id: string | null;
+    match_id: string | null;
+    two_legged: boolean;
+  }[]) {
+    if (!node.team_a_id || !node.team_b_id || node.match_id) continue;
+    const stage = node.stage ?? "league";
 
-      const at = new Date(anchor);
-      at.setDate(at.getDate() + (node.round_number - 1) * 7);
+    const at = new Date(anchor);
+    at.setDate(at.getDate() + (node.round_number - 1) * 7);
 
-      if (node.two_legged) {
-        await twoLeggedFixtures(
-          supabase,
-          { id: node.id, season_id: node.season_id, team_a_id: node.team_a_id, team_b_id: node.team_b_id, round_number: node.round_number },
-          at,
-          venue
-        );
-        done.push(`scheduled both legs of a ${child.name} tie`);
-      } else {
-        await fixtureForNode(supabase, node.id, {
-          seasonId: node.season_id,
-          homeId: node.team_a_id,
-          awayId: node.team_b_id,
-          at,
-          venue,
-          matchday: node.round_number,
-        });
-        done.push(`scheduled a ${child.name} fixture`);
-      }
+    if (node.two_legged) {
+      await twoLeggedFixtures(
+        supabase,
+        { id: node.id, season_id: node.season_id, stage, team_a_id: node.team_a_id, team_b_id: node.team_b_id, round_number: node.round_number },
+        at,
+        venue
+      );
+      done.push(`scheduled both legs of a ${stageLabel(stage)} tie`);
+    } else {
+      await fixtureForNode(supabase, node.id, {
+        seasonId: node.season_id,
+        stage,
+        homeId: node.team_a_id,
+        awayId: node.team_b_id,
+        at,
+        venue,
+        matchday: node.round_number,
+      });
+      done.push(`scheduled a ${stageLabel(stage)} fixture`);
     }
   }
 
@@ -505,7 +490,7 @@ export async function runProgression(
       ok: true,
       message: leagueComplete
         ? "Nothing new to advance — everything is already seeded and scheduled."
-        : "League still in progress — child competitions seed once the last fixture is finished.",
+        : "League still in progress — cup stages seed once the last fixture is finished.",
     };
   }
   return { ok: true, message: done.join("; ") + "." };

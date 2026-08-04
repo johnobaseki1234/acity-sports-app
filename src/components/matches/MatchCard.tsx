@@ -7,6 +7,7 @@ import type { Match } from "@/lib/supabase/types";
 import { formatMatchTime, periodShortTag } from "@/lib/utils/match";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { FriendlyBadge } from "@/components/ui/FriendlyBadge";
+import { matchCompetitionName } from "@/lib/competitions/labels";
 
 type Props = { match: Match };
 
@@ -54,7 +55,7 @@ export function MatchCard({ match }: Props) {
             <FriendlyBadge />
           ) : (
             <>
-              <span className="truncate">{match.season?.name}</span>
+              <span className="truncate">{matchCompetitionName(match)}</span>
               {match.matchday ? <span className="text-zinc-300 dark:text-zinc-600">· MD{match.matchday}</span> : null}
             </>
           )}

@@ -7,53 +7,10 @@ import { CountdownBar } from "@/components/home/CountdownBar";
 import { TournamentFlyer } from "@/components/home/TournamentFlyer";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { getNewsFeed } from "@/lib/utils/content";
-import type { Match, Season, SiteSettings } from "@/lib/supabase/types";
+import { getTodayBoard } from "@/lib/utils/todayBoard";
+import type { Season, SiteSettings } from "@/lib/supabase/types";
 import { CalendarX, Radio, CalendarDays, ArrowRight } from "lucide-react";
 import Link from "next/link";
-
-const MATCH_SELECT = `
-  *,
-  home_team:teams!matches_home_team_id_fkey(*),
-  away_team:teams!matches_away_team_id_fkey(*),
-  season:seasons(*, sport:sports(*))
-`;
-
-/**
- * Home is a daily engagement surface, not the fixture database. It surfaces
- * only what's happening NOW or TODAY — live matches, today's kickoffs, and
- * today's finished results. Every future fixture lives on the Fixtures
- * calendar, so generating a whole season's schedule never floods Home.
- */
-async function getTodayBoard() {
-  const supabase = await createClient();
-  const now = new Date();
-  const startOfDay = new Date(now);
-  startOfDay.setHours(0, 0, 0, 0);
-  const endOfDay = new Date(now);
-  endOfDay.setHours(23, 59, 59, 999);
-
-  const [{ data: live }, { data: today }] = await Promise.all([
-    // Live is always shown, regardless of scheduled date.
-    supabase
-      .from("matches")
-      .select(MATCH_SELECT)
-      .in("status", ["live", "halftime"])
-      .order("scheduled_at", { ascending: true }),
-    // Everything else kicking off (or finished) today.
-    supabase
-      .from("matches")
-      .select(MATCH_SELECT)
-      .gte("scheduled_at", startOfDay.toISOString())
-      .lte("scheduled_at", endOfDay.toISOString())
-      .in("status", ["scheduled", "finished", "postponed"])
-      .order("scheduled_at", { ascending: true }),
-  ]);
-
-  const liveMatches = (live ?? []) as Match[];
-  const liveIds = new Set(liveMatches.map((m) => m.id));
-  const todayMatches = ((today ?? []) as Match[]).filter((m) => !liveIds.has(m.id));
-  return { matches: [...liveMatches, ...todayMatches], liveCount: liveMatches.length, todayCount: todayMatches.length };
-}
 
 type Supa = Awaited<ReturnType<typeof createClient>>;
 
@@ -88,16 +45,23 @@ async function getLinkDirectory(supabase: Supa): Promise<{ name: string; href: s
 export default async function HomePage() {
   const supabase = await createClient();
   const [board, news, { data: settingsRaw }] = await Promise.all([
-    getTodayBoard(),
+    getTodayBoard(supabase),
     getNewsFeed(supabase),
     supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
   ]);
   const { matches, liveCount, todayCount } = board;
+  const settings = (settingsRaw ?? null) as SiteSettings | null;
 
   // Dominance hierarchy: one game leads Home as a broadcast hero, the rest drop
-  // to the secondary rail. Prefer a live match, then the next thing to kick off,
-  // and only fall back to a finished result when nothing else is on.
+  // to the secondary rail. An admin-pinned match wins first (a school's marquee
+  // fixture should lead even if it kicked off a minute later than someone
+  // else's game) — but only while it's still actually on today's board, so a
+  // stale pin from a finished match self-corrects instead of freezing the
+  // homepage on yesterday's game. Otherwise: prefer a live match, then the
+  // next thing to kick off, and only fall back to a finished result when
+  // nothing else is on.
   const marquee =
+    matches.find((m) => m.id === settings?.featured_match_id) ??
     matches.find((m) => m.status === "live" || m.status === "halftime") ??
     matches.find((m) => m.status === "scheduled" || m.status === "postponed") ??
     matches[0];
@@ -114,7 +78,6 @@ export default async function HomePage() {
 
   // Admin-controlled promo surfaces (phase-ac). Each renders nothing at all
   // when off, so an inactive promo never shifts the layout.
-  const settings = (settingsRaw ?? null) as SiteSettings | null;
   const showCountdown = !!(
     settings?.is_countdown_active &&
     settings.countdown_target_time &&

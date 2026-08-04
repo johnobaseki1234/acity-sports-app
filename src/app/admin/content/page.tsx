@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Plus, Megaphone } from "lucide-react";
 import { deleteContent, toggleContentActive } from "./actions";
 import { PromoControlsPanel } from "@/components/admin/PromoControlsPanel";
+import { getTodayBoard } from "@/lib/utils/todayBoard";
 import type { ContentType, Season, SiteContent, SiteSettings } from "@/lib/supabase/types";
 
 const TYPE_LABEL: Record<ContentType, string> = {
@@ -13,7 +14,7 @@ const TYPE_LABEL: Record<ContentType, string> = {
 
 export default async function ContentPage() {
   const supabase = await createClient();
-  const [{ data }, { data: settingsRaw }, { data: seasonsRaw }] = await Promise.all([
+  const [{ data }, { data: settingsRaw }, { data: seasonsRaw }, todayBoard] = await Promise.all([
     supabase
       .from("site_content")
       .select("*")
@@ -22,6 +23,7 @@ export default async function ContentPage() {
       .order("created_at", { ascending: false }),
     supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
     supabase.from("seasons").select("*, sport:sports(*)").eq("is_active", true).order("name"),
+    getTodayBoard(supabase),
   ]);
   const items = (data ?? []) as SiteContent[];
   const settings = (settingsRaw ?? null) as SiteSettings | null;
@@ -38,6 +40,7 @@ export default async function ContentPage() {
         <PromoControlsPanel
           settings={settings}
           seasons={((seasonsRaw ?? []) as Season[]).filter((s) => !s.is_friendlies)}
+          bannerMatches={todayBoard.matches}
         />
       )}
 

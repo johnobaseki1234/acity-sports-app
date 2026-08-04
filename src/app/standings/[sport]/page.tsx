@@ -12,6 +12,7 @@ import { CompetitionStages } from "@/components/tournaments/CompetitionStages";
 import { ChampionshipSeriesCard } from "@/components/tournaments/ChampionshipSeriesCard";
 import { fetchSeasonSeries, isSingleSeriesSeason } from "@/lib/series/fetchSeries";
 import { zonesFor, zoneAt, isZoneBoundary } from "@/lib/standings/qualification";
+import { matchStage, seasonCupStages } from "@/lib/competitions/labels";
 import { Trophy, Swords, ArrowRight } from "lucide-react";
 import type { Match, PlayoffSeries, Season, Sport, Team } from "@/lib/supabase/types";
 
@@ -157,9 +158,14 @@ export default async function StandingsPage({
     .map((row) => row.team)
     .filter(Boolean) as unknown as Team[];
 
+  // Cup-stage matches (Agha Cup, Super Cup, FA Cup, Champions League) live in
+  // this same season now (phase-bt) — never let them into the league table.
+  const seasonMatches = (matches ?? []) as Match[];
+  const leagueMatches = seasonMatches.filter((m) => matchStage(m) === "league");
+
   const table = computeStandings({
     teams,
-    matches: (matches ?? []) as Match[],
+    matches: leagueMatches,
     season: season as Season,
     sportSlug,
   });
@@ -177,23 +183,11 @@ export default async function StandingsPage({
   );
 
   const isBasketball = sportSlug === "basketball";
-  const isFootball = sportSlug === "football";
 
-  // Embedded competition stages (football): a league season may spawn an Agha
-  // Cup + Super Cup as child seasons — surface them as stages of THIS season.
-  let cupStageId: string | null = null;
-  let superStageId: string | null = null;
-  if (isFootball) {
-    const { data: children } = await supabase
-      .from("seasons")
-      .select("id, competition_kind")
-      .eq("parent_season_id", season.id);
-    for (const c of children ?? []) {
-      if (c.competition_kind === "cup") cupStageId = c.id as string;
-      if (c.competition_kind === "super_cup") superStageId = c.id as string;
-    }
-  }
-  const hasStages = !!(cupStageId || superStageId);
+  // Embedded competition stages (phase-bt): cup stages of this same season,
+  // surfaced as tabs alongside the league table.
+  const cupStages = seasonCupStages(season as Season, seasonMatches);
+  const hasStages = cupStages.length > 0;
 
   return (
     <div className="space-y-8">
@@ -202,10 +196,11 @@ export default async function StandingsPage({
       {hasStages && (
         <CompetitionStages
           leagueName={season.name}
-          regularHref={`/standings/football?season=${season.id}`}
-          cupHref={cupStageId ? `/tournaments/${cupStageId}` : null}
-          superHref={superStageId ? `/tournaments/${superStageId}` : null}
-          active="regular"
+          tabs={[
+            { key: "league", href: `/standings/${sportSlug}?season=${season.id}` },
+            ...cupStages.map((stage) => ({ key: stage, href: `/tournaments/${season.id}?stage=${stage}` })),
+          ]}
+          active="league"
         />
       )}
 
@@ -222,7 +217,7 @@ export default async function StandingsPage({
         <SectionTitle icon={<Trophy className="h-5 w-5" />} label="League" />
         {isBasketball ? (
           <BasketballStandingsTable
-            rows={enrichBasketballStandings(table, (matches ?? []) as Match[])}
+            rows={enrichBasketballStandings(table, leagueMatches)}
             leagueName={season?.name}
           />
         ) : (
@@ -248,7 +243,7 @@ export default async function StandingsPage({
                   const isLeader = index === 0;
                   const isCutoff = isZoneBoundary(zones, index, table.length);
                   const zone = zoneAt(zones, index);
-                  const form = computeForm(row.team_id, (matches ?? []) as Match[]);
+                  const form = computeForm(row.team_id, leagueMatches);
                   return (
                     <tr
                       key={row.team_id}

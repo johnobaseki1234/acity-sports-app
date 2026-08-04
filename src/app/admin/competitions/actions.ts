@@ -7,7 +7,20 @@ import { computeStandings } from "@/lib/utils/standings";
 import { generateDoubleRoundRobin, matchweekCount, pairingKey } from "@/lib/football/roundRobin";
 import { drawGroups, generateGroupStage } from "@/lib/football/groupStage";
 import { seedAghaCup, seedChampionsLeague, runProgression } from "@/lib/competitions/seeding";
-import type { Match, Season, Team } from "@/lib/supabase/types";
+import { matchStage } from "@/lib/competitions/labels";
+import type { CompetitionStage, Match, Season, Team } from "@/lib/supabase/types";
+
+/** Records that a league runs the given cup stage (idempotent) — read by the
+ *  stage nav, the tournaments index, and the auto-progression engine. */
+async function declareStage(supabase: SupabaseServer, season: Season, stage: CompetitionStage): Promise<void> {
+  const cfg = (season.standings_config ?? {}) as Record<string, unknown>;
+  const existing = Array.isArray(cfg.stages) ? (cfg.stages as string[]) : [];
+  if (existing.includes(stage)) return;
+  await supabase
+    .from("seasons")
+    .update({ standings_config: { ...cfg, stages: [...existing, stage] } })
+    .eq("id", season.id);
+}
 
 export type CompetitionResult = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -88,13 +101,14 @@ export async function generateLeagueFixtures(input: {
     .map((t) => t.id);
   if (teamIds.length < 2) return { ok: false, error: "Enrol at least 2 active teams first." };
 
-  // Existing league fixtures (exclude friendlies + any playoff/cup-linked games).
+  // Existing league fixtures (exclude friendlies, playoff-series games, and
+  // any cup-stage fixtures living in this same season).
   const { data: existing } = await supabase
     .from("matches")
-    .select("id, home_team_id, away_team_id, status, match_type, playoff_series_id")
+    .select("id, home_team_id, away_team_id, status, match_type, playoff_series_id, stage")
     .eq("season_id", season.id);
   const leagueMatches = (existing ?? []).filter(
-    (m) => m.match_type !== "friendly" && !m.playoff_series_id
+    (m) => m.match_type !== "friendly" && !m.playoff_series_id && matchStage(m) === "league"
   );
   const finished = leagueMatches.filter((m) => m.status === "finished");
   const unplayed = leagueMatches.filter((m) => m.status !== "finished");
@@ -170,41 +184,33 @@ export async function generateLeagueFixtures(input: {
  * live competition can never be reshuffled underneath itself.
  */
 export async function drawGroupStage(input: {
-  /** The cup season (competition_kind 'fa_cup'). */
+  /** The LEAGUE season — group fixtures are written into it under stage 'fa_cup'. */
   seasonId: string;
   groupCount?: number;
   startDate: string;
   daysBetweenRounds?: number;
   venue?: string;
 }): Promise<CompetitionResult> {
-  const admin = await checkAdmin();
-  if (!admin.ok) return { ok: false, error: admin.error };
-  const { supabase } = admin.ctx;
-  const { data } = await supabase
-    .from("seasons")
-    .select("*, sport:sports(slug)")
-    .eq("id", input.seasonId)
-    .single();
-  const season = data as (Season & { sport?: { slug: string } }) | null;
-  if (!season) return { ok: false, error: "Season not found." };
-  if (season.competition_kind !== "fa_cup") {
-    return { ok: false, error: "This is only for FA Cup (group-stage) competitions." };
-  }
-  if (!season.parent_season_id) {
-    return { ok: false, error: "This cup isn't linked to a parent league — no team pool to draw from." };
-  }
+  const loaded = await loadLeagueSeason(input.seasonId, ["football"]);
+  if (!loaded.ok) return { ok: false, error: loaded.error };
+  const { season, supabase, userId } = loaded;
+
   if (!input.startDate || Number.isNaN(new Date(input.startDate).getTime())) {
     return { ok: false, error: "Set a valid first-round date." };
   }
   const groupCount = input.groupCount && input.groupCount >= 2 ? input.groupCount : 2;
   const gap = input.daysBetweenRounds && input.daysBetweenRounds > 0 ? input.daysBetweenRounds : 7;
 
-  // Guard: never reshuffle a group stage that's already underway.
-  const { data: existingMatches } = await supabase
+  // Guard: never reshuffle a group stage that's already underway. Only this
+  // stage's fixtures count — league games happening alongside don't lock it.
+  const { data: seasonMatches } = await supabase
     .from("matches")
-    .select("id, status")
+    .select("id, status, stage")
     .eq("season_id", season.id);
-  const played = (existingMatches ?? []).filter((m) => m.status !== "scheduled");
+  const cupMatches = ((seasonMatches ?? []) as { id: string; status: string; stage?: CompetitionStage | null }[]).filter(
+    (m) => matchStage(m) === "fa_cup"
+  );
+  const played = cupMatches.filter((m) => m.status !== "scheduled");
   if (played.length > 0) {
     return {
       ok: false,
@@ -212,32 +218,35 @@ export async function drawGroupStage(input: {
     };
   }
 
-  // Team pool comes from the parent league's registrations.
+  // The pool is the league's own registrations.
   const { data: poolRows } = await supabase
     .from("season_teams")
     .select("team:teams(id, is_active)")
-    .eq("season_id", season.parent_season_id);
+    .eq("season_id", season.id);
   const teamIds = (poolRows ?? [])
     .map((r) => firstOf(r.team as { id: string; is_active: boolean } | { id: string; is_active: boolean }[]))
     .filter((t): t is { id: string; is_active: boolean } => !!t && t.is_active !== false)
     .map((t) => t.id);
   if (teamIds.length < groupCount * 2) {
-    return { ok: false, error: `Need at least ${groupCount * 2} active teams in the parent league.` };
+    return { ok: false, error: `Need at least ${groupCount * 2} active teams in the league.` };
   }
 
   const groups = drawGroups(teamIds, groupCount, { randomize: true });
 
-  // Re-register every team into the cup with its new group label. Clearing
-  // first keeps a re-draw from leaving a team in a group it no longer plays in.
-  await supabase.from("season_teams").delete().eq("season_id", season.id);
-  const registrations = Object.entries(groups).flatMap(([group_label, ids]) =>
-    ids.map((team_id) => ({ season_id: season.id, team_id, group_label }))
-  );
-  const { error: regError } = await supabase.from("season_teams").insert(registrations);
-  if (regError) return { ok: false, error: regError.message };
+  // Stamp each registration with its new group label (clearing everyone first,
+  // so a re-draw never leaves a team labelled into a group it no longer plays in).
+  await supabase.from("season_teams").update({ group_label: null }).eq("season_id", season.id);
+  for (const [group_label, ids] of Object.entries(groups)) {
+    const { error: regError } = await supabase
+      .from("season_teams")
+      .update({ group_label })
+      .eq("season_id", season.id)
+      .in("team_id", ids);
+    if (regError) return { ok: false, error: regError.message };
+  }
 
-  // Wipe the old (all-unplayed, per the guard above) fixtures and rebuild.
-  const oldIds = (existingMatches ?? []).map((m) => m.id as string);
+  // Wipe the old (all-unplayed, per the guard above) cup fixtures and rebuild.
+  const oldIds = cupMatches.map((m) => m.id);
   if (oldIds.length > 0) await supabase.from("matches").delete().in("id", oldIds);
 
   const fixtures = generateGroupStage(groups, { randomize: true });
@@ -248,6 +257,7 @@ export async function drawGroupStage(input: {
     when.setHours(16, 0, 0, 0);
     return {
       season_id: season.id,
+      stage: "fa_cup" as const,
       home_team_id: f.homeId,
       away_team_id: f.awayId,
       scheduled_at: when.toISOString(),
@@ -262,10 +272,10 @@ export async function drawGroupStage(input: {
     if (error) return { ok: false, error: error.message };
   }
 
-  const rounds = Math.max(...fixtures.map((f) => f.round), 0);
-  await supabase.from("seasons").update({ regular_season_matchweeks: rounds }).eq("id", season.id);
+  await declareStage(supabase, season, "fa_cup");
 
-  await auditLog(admin.ctx.userId, "competition.draw_groups", { type: "season", id: season.id, label: season.name }, {
+  const rounds = Math.max(...fixtures.map((f) => f.round), 0);
+  await auditLog(userId, "competition.draw_groups", { type: "season", id: season.id, label: season.name }, {
     groupCount,
     fixtures: fixtures.length,
     rounds,
@@ -293,7 +303,8 @@ async function leagueStandingIds(
   const teams = (teamRows ?? [])
     .map((r) => firstOf(r.team as Team | Team[]))
     .filter((t): t is Team => !!t && t.is_active !== false);
-  const table = computeStandings({ teams, matches: (matchRows ?? []) as Match[], season });
+  const leagueOnly = ((matchRows ?? []) as Match[]).filter((m) => matchStage(m) === "league");
+  const table = computeStandings({ teams, matches: leagueOnly, season });
   return table.map((row) => row.team_id);
 }
 
@@ -316,8 +327,10 @@ export async function generateAghaCup(input: {
   const res = await seedAghaCup(supabase, season, new Date(input.round1At), input.venue);
   if (!res.ok) return res;
 
+  await declareStage(supabase, season, "cup");
   await auditLog(userId, "competition.seed_agha_cup", { type: "season", id: season.id, label: season.name });
   revalidatePath(`/admin/seasons/${season.id}`);
+  revalidatePath(`/tournaments/${season.id}`);
   revalidatePath("/admin/matches", "layout");
   return { ok: true, message: "Agha Cup drawn — semifinals randomised from the top 4." };
 }
@@ -344,6 +357,7 @@ export async function generateChampionsLeague(input: {
   const res = await seedChampionsLeague(supabase, season, new Date(input.round1At), input.venue ?? "TBD");
   if (!res.ok) return res;
 
+  await declareStage(supabase, season, "champions_league");
   await auditLog(userId, "competition.seed_champions_league", { type: "season", id: season.id, label: season.name });
   revalidatePath(`/admin/seasons/${season.id}`, "layout");
   revalidatePath("/admin/matches", "layout");
@@ -404,24 +418,18 @@ export async function setupSuperCup(input: {
   const leagueChampion = ranked[0];
   if (!leagueChampion) return { ok: false, error: "No league standings yet — play some matches first." };
 
-  // Agha Cup champion + runner-up from the cup final.
-  const { data: cup } = await supabase
-    .from("seasons")
-    .select("id")
-    .eq("parent_season_id", season.id)
-    .eq("competition_kind", "cup")
-    .maybeSingle();
-  if (!cup) return { ok: false, error: "Generate and complete the Agha Cup first." };
-
+  // Agha Cup champion + runner-up from the cup-stage final in this same season.
   const { data: nodes } = await supabase
     .from("tournament_nodes")
-    .select("round_number, team_a_id, team_b_id, match:matches(status, home_team_id, away_team_id, home_score, away_score)")
-    .eq("season_id", cup.id)
+    .select("round_number, stage, team_a_id, team_b_id, match:matches(status, home_team_id, away_team_id, home_score, away_score)")
+    .eq("season_id", season.id)
+    .eq("stage", "cup")
     .order("round_number", { ascending: false });
   const finalNode = (nodes ?? [])[0];
+  if (!finalNode) return { ok: false, error: "Generate and complete the Agha Cup first." };
   type FinalMatch = { status: string; home_team_id: string; away_team_id: string; home_score: number; away_score: number };
   const finalMatch = firstOf(finalNode?.match as FinalMatch | FinalMatch[] | undefined);
-  if (!finalNode || !finalMatch || finalMatch.status !== "finished") {
+  if (!finalMatch || finalMatch.status !== "finished") {
     return { ok: false, error: "The Agha Cup final hasn't been decided yet." };
   }
   const cupChampion =
@@ -436,57 +444,23 @@ export async function setupSuperCup(input: {
     return { ok: false, error: "Super Cup participants resolved to the same team — check cup results." };
   }
 
-  // Find or create the super-cup season + its single match.
-  const { data: existingSuper } = await supabase
-    .from("seasons")
-    .select("id")
-    .eq("parent_season_id", season.id)
-    .eq("competition_kind", "super_cup")
-    .maybeSingle();
-
-  let superSeasonId = existingSuper?.id as string | undefined;
-  if (!superSeasonId) {
-    const { data: created, error } = await supabase
-      .from("seasons")
-      .insert({
-        name: `Super Cup · ${season.name}`,
-        sport_id: season.sport_id,
-        school_id: season.school_id ?? null,
-        start_date: season.start_date,
-        end_date: season.end_date,
-        is_active: true,
-        is_tournament: true,
-        competition_kind: "super_cup",
-        parent_season_id: season.id,
-        standings_config: { points_win: 0, points_draw: 0, points_loss: 0 },
-        playoff_format: "best_of_3",
-      })
-      .select("id")
-      .single();
-    if (error || !created) return { ok: false, error: error?.message ?? "Failed to create Super Cup." };
-    superSeasonId = created.id;
-  }
-  if (!superSeasonId) return { ok: false, error: "Could not resolve the Super Cup season." };
-
-  // Reset any prior unplayed super-cup match, then create the single decider.
-  const { data: priorMatches } = await supabase
+  // Reset any prior unplayed super-cup fixture, then create the single decider
+  // in this same season under stage 'super_cup'.
+  const { data: priorRaw } = await supabase
     .from("matches")
-    .select("id, status")
-    .eq("season_id", superSeasonId);
-  const played = (priorMatches ?? []).filter((m) => m.status !== "scheduled");
-  if (played.length > 0) {
+    .select("id, status, stage")
+    .eq("season_id", season.id);
+  const prior = ((priorRaw ?? []) as { id: string; status: string; stage?: CompetitionStage | null }[]).filter(
+    (m) => matchStage(m) === "super_cup"
+  );
+  if (prior.some((m) => m.status !== "scheduled")) {
     return { ok: false, error: "The Super Cup match has already been played." };
   }
-  const priorIds = (priorMatches ?? []).map((m) => m.id as string);
-  if (priorIds.length > 0) await supabase.from("matches").delete().in("id", priorIds);
-
-  await supabase.from("season_teams").upsert(
-    [leagueChampion, opponent].map((team_id) => ({ season_id: superSeasonId, team_id })),
-    { onConflict: "season_id,team_id", ignoreDuplicates: true }
-  );
+  if (prior.length > 0) await supabase.from("matches").delete().in("id", prior.map((m) => m.id));
 
   const { error: matchError } = await supabase.from("matches").insert({
-    season_id: superSeasonId,
+    season_id: season.id,
+    stage: "super_cup",
     home_team_id: leagueChampion,
     away_team_id: opponent,
     scheduled_at: new Date(input.scheduledAt).toISOString(),
@@ -496,11 +470,12 @@ export async function setupSuperCup(input: {
   });
   if (matchError) return { ok: false, error: matchError.message };
 
-  await auditLog(userId, "competition.setup_super_cup", { type: "season", id: superSeasonId, label: `Super Cup · ${season.name}` }, {
+  await declareStage(supabase, season, "super_cup");
+  await auditLog(userId, "competition.setup_super_cup", { type: "season", id: season.id, label: `Super Cup · ${season.name}` }, {
     league_champion: leagueChampion,
     opponent,
   });
   revalidatePath(`/admin/seasons/${season.id}`);
-  revalidatePath(`/tournaments/${superSeasonId}`);
+  revalidatePath(`/tournaments/${season.id}`);
   return { ok: true, message: "Super Cup fixture created." };
 }
