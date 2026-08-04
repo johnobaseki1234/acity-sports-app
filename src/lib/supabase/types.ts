@@ -35,6 +35,10 @@ export type Season = {
      *  ["cup","super_cup"] for ACPL or ["fa_cup","champions_league"] for AFA. */
     stages?: CompetitionStage[];
   };
+  /** When set, this season's cup stages rank teams from a DIFFERENT season's
+   *  league table instead of their own (phase-bt) — e.g. a new term's Agha
+   *  Cup still owed against last term's final standings. Null = use own. */
+  standings_source_season_id?: string | null;
   /** Ambassador-provisioned team size for football (9/10/11-aside); null = sport default (phase-l). */
   squad_size?: number | null;
   /** Post-season series length (phase-r). */

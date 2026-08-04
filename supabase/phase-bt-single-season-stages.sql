@@ -30,6 +30,17 @@ alter table public.tournament_nodes drop constraint if exists tournament_nodes_s
 alter table public.tournament_nodes add constraint tournament_nodes_stage_check
   check (stage in ('league', 'cup', 'super_cup', 'fa_cup', 'champions_league'));
 
+-- 1b. A season's cup stages (Agha Cup, Super Cup, ...) normally rank teams
+-- from this same season's own league table. When a league is rolling into a
+-- new term but the previous term's cup/super cup haven't been played yet
+-- (Fenrix's real ACPL situation right now), this lets the NEW season's cup
+-- stages be seeded from the OLD season's final standings instead — the cup
+-- still lives on the new season's row (one record, played this term), it
+-- just reads a different season's table to determine who's in it.
+-- NULL (the default) means "use my own standings," unchanged behaviour.
+alter table public.seasons
+  add column if not exists standings_source_season_id uuid references public.seasons(id) on delete set null;
+
 -- 2. Collect the child competitions being folded into their parent leagues.
 create temp table _stage_children on commit drop as
   select id, parent_season_id, competition_kind

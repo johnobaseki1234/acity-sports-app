@@ -42,15 +42,30 @@ function shuffle<T>(input: readonly T[]): T[] {
   return a;
 }
 
-/** Ranked team ids (best first) from a season's LEAGUE-stage standings. Cup
- *  games inside the same season never influence the league table. */
+/**
+ * The season whose league table actually decides cup qualification. Normally
+ * a league's own — but `standings_source_season_id` lets a season borrow a
+ * DIFFERENT season's final standings (e.g. a new term's Agha Cup still owed
+ * against last term's table, because last term's cup never got played before
+ * the break). The cup itself still lives on `season`'s own row either way.
+ */
+export async function resolveStandingsSource(supabase: AnySupabase, season: Season): Promise<Season> {
+  if (!season.standings_source_season_id || season.standings_source_season_id === season.id) return season;
+  const { data } = await supabase.from("seasons").select("*").eq("id", season.standings_source_season_id).maybeSingle();
+  return (data as Season | null) ?? season;
+}
+
+/** Ranked team ids (best first) from a season's LEAGUE-stage standings —
+ *  or, when configured, from a different season's standings entirely (see
+ *  `resolveStandingsSource`). Cup games never influence the league table. */
 export async function rankedTeamIds(supabase: AnySupabase, season: Season): Promise<string[]> {
+  const source = await resolveStandingsSource(supabase, season);
   const [{ data: teamRows }, { data: matchRows }] = await Promise.all([
-    supabase.from("season_teams").select("team:teams(*)").eq("season_id", season.id),
+    supabase.from("season_teams").select("team:teams(*)").eq("season_id", source.id),
     supabase
       .from("matches")
       .select("*")
-      .eq("season_id", season.id)
+      .eq("season_id", source.id)
       .neq("match_type", "friendly")
       .is("playoff_series_id", null),
   ]);
@@ -58,7 +73,7 @@ export async function rankedTeamIds(supabase: AnySupabase, season: Season): Prom
     .map((r: { team: unknown }) => firstOf(r.team as Team | Team[]))
     .filter((t: Team | undefined): t is Team => !!t && t.is_active !== false);
   const leagueMatches = ((matchRows ?? []) as Match[]).filter((m) => matchStage(m) === "league");
-  const table = computeStandings({ teams, matches: leagueMatches, season });
+  const table = computeStandings({ teams, matches: leagueMatches, season: source });
   return table.map((row) => row.team_id);
 }
 

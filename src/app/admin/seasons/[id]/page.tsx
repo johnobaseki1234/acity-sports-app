@@ -5,9 +5,9 @@ import { FootballCompetitionPanel, type StageTeam } from "@/components/admin/Foo
 import { LeagueFixturesCard } from "@/components/admin/LeagueFixturesCard";
 import { GroupStagePanel } from "@/components/admin/GroupStagePanel";
 import { StartNextSeasonPanel } from "@/components/admin/StartNextSeasonPanel";
-import { computeStandings } from "@/lib/utils/standings";
+import { rankedTeamIds, resolveStandingsSource } from "@/lib/competitions/seeding";
 import { matchStage, seasonCupStages } from "@/lib/competitions/labels";
-import type { CompetitionStage, Match, School, Season, Sport, Team } from "@/lib/supabase/types";
+import type { CompetitionStage, School, Season, Sport, Team } from "@/lib/supabase/types";
 
 function firstOf<T>(v: T | T[] | null | undefined): T | undefined {
   return Array.isArray(v) ? v[0] : v ?? undefined;
@@ -52,12 +52,14 @@ async function finishedWinnerName(
 export default async function EditSeasonPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: season }, { data: sports }, { data: schools }] = await Promise.all([
+  const [{ data: season }, { data: sports }, { data: schools }, { data: seasonsData }] = await Promise.all([
     supabase.from("seasons").select("*, sport:sports(*)").eq("id", id).single(),
     supabase.from("sports").select("*").order("name"),
     supabase.from("schools").select("*").order("name"),
+    supabase.from("seasons").select("*").eq("is_tournament", false).eq("is_friendlies", false).order("start_date", { ascending: false }),
   ]);
   if (!season) notFound();
+  const priorSeasons = (seasonsData ?? []) as Season[];
   const typed = season as Season & { sport?: Sport };
   const isLeague = !typed.is_tournament && !typed.is_friendlies;
   const isFootballLeague = typed.sport?.slug === "football" && isLeague;
@@ -133,21 +135,23 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
   }
 
   if (isFootballLeague && !stages.includes("fa_cup")) {
-    const [{ data: teamRows }, { data: matchRows }] = await Promise.all([
-      supabase.from("season_teams").select("team:teams(*)").eq("season_id", id),
-      supabase.from("matches").select("*").eq("season_id", id).neq("match_type", "friendly").is("playoff_series_id", null),
-    ]);
+    const { data: teamRows } = await supabase.from("season_teams").select("team:teams(*)").eq("season_id", id);
     const teams = (teamRows ?? [])
       .map((r) => firstOf(r.team as Team | Team[]))
       .filter((t): t is Team => !!t && t.is_active !== false);
-    const leagueMatches = ((matchRows ?? []) as Match[]).filter((m) => matchStage(m) === "league");
-    const table = computeStandings({ teams, matches: leagueMatches, season: typed });
-    const asStage = (teamId: string): StageTeam | null => {
-      const t = teams.find((x) => x.id === teamId);
-      return t ? { id: t.id, name: t.name, short_name: t.short_name } : null;
-    };
-    const qualified = table.slice(0, 4).map((r) => asStage(r.team_id)).filter((t): t is StageTeam => !!t);
-    const eliminated = table.slice(4, 6).map((r) => asStage(r.team_id)).filter((t): t is StageTeam => !!t);
+
+    // Ranked from whichever season actually decides cup qualification — this
+    // league's own table, or a borrowed prior season's (standings_source_season_id).
+    const standingsSource = await resolveStandingsSource(supabase, typed);
+    const ranked = await rankedTeamIds(supabase, typed);
+    const { data: rankedTeamRows } = ranked.length
+      ? await supabase.from("teams").select("id, name, short_name").in("id", ranked)
+      : { data: [] };
+    const teamById = new Map((rankedTeamRows ?? []).map((t) => [t.id, t as StageTeam]));
+    const asStage = (teamId: string): StageTeam | null => teamById.get(teamId) ?? null;
+    const qualified = ranked.slice(0, 4).map(asStage).filter((t): t is StageTeam => !!t);
+    const eliminated = ranked.slice(4, 6).map(asStage).filter((t): t is StageTeam => !!t);
+    const standingsSourceName = standingsSource.id !== typed.id ? standingsSource.name : null;
 
     const cupExists = stages.includes("cup");
     const superExists = stages.includes("super_cup");
@@ -180,6 +184,7 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
           teamCount={teams.length}
           qualified={qualified}
           eliminated={eliminated}
+          standingsSourceName={standingsSourceName}
           cupDrawn={cupExists}
           cupChampionName={cupChampionName}
           superDrawn={superExists}
@@ -194,7 +199,7 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
     <div className="max-w-2xl">
       <h1 className="text-2xl font-bold mb-6">Edit Season</h1>
       <div className="max-w-lg">
-        <SeasonForm season={typed} sports={(sports ?? []) as Sport[]} schools={(schools ?? []) as School[]} />
+        <SeasonForm season={typed} sports={(sports ?? []) as Sport[]} schools={(schools ?? []) as School[]} priorSeasons={priorSeasons} />
       </div>
       {panel}
       {/* Any real league (any sport, any school) can roll forward into a new

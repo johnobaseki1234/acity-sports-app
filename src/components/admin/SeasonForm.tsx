@@ -5,7 +5,20 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { School, Season, Sport } from "@/lib/supabase/types";
 
-export function SeasonForm({ season, sports, schools = [] }: { season?: Season; sports: Sport[]; schools?: School[] }) {
+export function SeasonForm({
+  season,
+  sports,
+  schools = [],
+  priorSeasons = [],
+}: {
+  season?: Season;
+  sports: Sport[];
+  schools?: School[];
+  /** Other seasons of the same sport a cup stage could borrow standings from
+   *  (phase-bt) — e.g. last term's league, for a new term's Agha Cup that's
+   *  still owed against it. */
+  priorSeasons?: Season[];
+}) {
   const router = useRouter();
   const isEdit = !!season;
 
@@ -19,6 +32,7 @@ export function SeasonForm({ season, sports, schools = [] }: { season?: Season; 
     squad_size: season?.squad_size != null ? String(season.squad_size) : "11",
     playoff_format: season?.playoff_format ?? "best_of_3",
     regular_season_matchweeks: season?.regular_season_matchweeks != null ? String(season.regular_season_matchweeks) : "",
+    standings_source_season_id: season?.standings_source_season_id ?? "",
   });
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -48,7 +62,10 @@ export function SeasonForm({ season, sports, schools = [] }: { season?: Season; 
       // Squad size only applies to football (9/10/11-aside); other sports use their defaults.
       squad_size: isFootball ? parseInt(form.squad_size) : null,
       regular_season_matchweeks: form.regular_season_matchweeks ? parseInt(form.regular_season_matchweeks) : null,
-      standings_config: standingsConfigForSport(form.sport_id),
+      // Preserve whatever cup stages this season already declared — only the
+      // points/draw/loss values come from the sport default.
+      standings_config: { ...standingsConfigForSport(form.sport_id), stages: season?.standings_config?.stages },
+      standings_source_season_id: form.standings_source_season_id || null,
     };
 
     const { error } = isEdit
@@ -106,6 +123,27 @@ export function SeasonForm({ season, sports, schools = [] }: { season?: Season; 
         />
         <p className="text-[11px] text-gray-400 mt-1.5">How many matchdays the league runs before playoffs. Leave blank if not fixed yet.</p>
       </div>
+      {priorSeasons.filter((s) => s.sport_id === form.sport_id && s.id !== season?.id).length > 0 && (
+        <div>
+          <label className="label">Draw cup stages (Agha Cup, Super Cup, etc.) from</label>
+          <select
+            className="input"
+            value={form.standings_source_season_id}
+            onChange={(e) => set("standings_source_season_id", e.target.value)}
+          >
+            <option value="">This season&apos;s own standings</option>
+            {priorSeasons
+              .filter((s) => s.sport_id === form.sport_id && s.id !== season?.id)
+              .map((s) => (
+                <option key={s.id} value={s.id}>{s.name}</option>
+              ))}
+          </select>
+          <p className="text-[11px] text-gray-400 mt-1.5">
+            Only set this when a cup is still owed against a PRIOR season&apos;s final table — e.g. last term&apos;s Agha
+            Cup, being played now under this new season. Leave as &quot;own standings&quot; otherwise.
+          </p>
+        </div>
+      )}
       {sports.find((s) => s.id === form.sport_id)?.slug === "football" && (
         <div>
           <label className="label">Team Size (a-side)</label>

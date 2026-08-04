@@ -15,6 +15,9 @@ type Props = {
   teamCount: number;
   qualified: StageTeam[]; // top 4 (by current standings)
   eliminated: StageTeam[]; // 5th–6th
+  /** Set only when the cup ranks teams from a DIFFERENT season than this one
+   *  (a new term's Agha Cup still owed against last term's table). */
+  standingsSourceName: string | null;
   /** Whether this league's Agha Cup / Super Cup stage has been drawn yet
    *  (phase-bt: both now live inside this same season, tagged by stage). */
   cupDrawn: boolean;
@@ -72,6 +75,11 @@ function AghaCupStage(props: Props) {
 
   return (
     <StageCard step={2} title="Agha Cup · single-elimination knockout">
+      {props.standingsSourceName && (
+        <p className="mb-3 rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-xs font-semibold text-amber-500">
+          Qualification uses <b>{props.standingsSourceName}</b>&apos;s final standings, not this season&apos;s — set on the season&apos;s edit form.
+        </p>
+      )}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
         <div>
           <p className="text-[10px] font-black uppercase tracking-wider text-fenrix-volt mb-1.5">Qualified · Top 4</p>

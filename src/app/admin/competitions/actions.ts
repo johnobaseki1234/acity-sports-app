@@ -3,12 +3,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 import { revalidatePath } from "next/cache";
-import { computeStandings } from "@/lib/utils/standings";
 import { generateDoubleRoundRobin, matchweekCount, pairingKey } from "@/lib/football/roundRobin";
 import { drawGroups, generateGroupStage } from "@/lib/football/groupStage";
-import { seedAghaCup, seedChampionsLeague, runProgression } from "@/lib/competitions/seeding";
+import { seedAghaCup, seedChampionsLeague, runProgression, rankedTeamIds, resolveStandingsSource } from "@/lib/competitions/seeding";
 import { matchStage } from "@/lib/competitions/labels";
-import type { CompetitionStage, Match, Season, Team } from "@/lib/supabase/types";
+import type { CompetitionStage, Season } from "@/lib/supabase/types";
 
 /** Records that a league runs the given cup stage (idempotent) — read by the
  *  stage nav, the tournaments index, and the auto-progression engine. */
@@ -291,22 +290,11 @@ export async function drawGroupStage(input: {
   };
 }
 
-/** The league's current top-N team ids by standings (best first). */
-async function leagueStandingIds(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  season: Season
-): Promise<string[]> {
-  const [{ data: teamRows }, { data: matchRows }] = await Promise.all([
-    supabase.from("season_teams").select("team:teams(*)").eq("season_id", season.id),
-    supabase.from("matches").select("*").eq("season_id", season.id).neq("match_type", "friendly").is("playoff_series_id", null),
-  ]);
-  const teams = (teamRows ?? [])
-    .map((r) => firstOf(r.team as Team | Team[]))
-    .filter((t): t is Team => !!t && t.is_active !== false);
-  const leagueOnly = ((matchRows ?? []) as Match[]).filter((m) => matchStage(m) === "league");
-  const table = computeStandings({ teams, matches: leagueOnly, season });
-  return table.map((row) => row.team_id);
-}
+// leagueStandingIds is `rankedTeamIds` from seeding.ts — same source-season
+// resolution the Agha Cup uses, so the Super Cup's "league champion" agrees
+// with whichever table actually seeded the cup (own season, or a borrowed
+// prior one via `standings_source_season_id`).
+const leagueStandingIds = rankedTeamIds;
 
 /**
  * Agha Cup — single-elimination knockout of the league's top 4, with a
