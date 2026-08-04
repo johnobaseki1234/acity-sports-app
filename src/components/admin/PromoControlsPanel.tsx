@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Timer, Megaphone, Loader2, Save, Radio } from "lucide-react";
 import { updateSiteSettings } from "@/app/admin/content/actions";
+import { MediaUpload } from "@/components/admin/MediaUpload";
 import type { Match, Season, SiteSettings } from "@/lib/supabase/types";
 
 /** Stored UTC ISO → the local wall-time string a datetime-local input wants. */
@@ -201,12 +202,11 @@ export function PromoControlsPanel({
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
-            <label className="label">Flyer image URL (optional)</label>
-            <input
-              className="input"
-              value={flyerImage}
-              onChange={(e) => setFlyerImage(e.target.value)}
-              placeholder="https://… (16:9 works best)"
+            <MediaUpload
+              folder="content"
+              currentUrl={flyerImage}
+              onUpload={setFlyerImage}
+              label="Flyer image (optional — 16:9 works best)"
             />
           </div>
           <div>

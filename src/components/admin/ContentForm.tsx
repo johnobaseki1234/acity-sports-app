@@ -3,6 +3,7 @@
 import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { MediaUpload } from "@/components/admin/MediaUpload";
 import type { ContentType, SiteContent } from "@/lib/supabase/types";
 
 const TYPE_OPTIONS: { value: ContentType; label: string }[] = [
@@ -97,10 +98,12 @@ export function ContentForm({ content }: { content?: SiteContent }) {
         <label className="label">Body</label>
         <textarea className="input" rows={4} value={form.body} onChange={(e) => set("body", e.target.value)} placeholder="Full text (optional — used as excerpt fallback if no subtitle)" />
       </div>
-      <div>
-        <label className="label">Image URL</label>
-        <input className="input" value={form.image_url} onChange={(e) => set("image_url", e.target.value)} placeholder="https://..." />
-      </div>
+      <MediaUpload
+        folder="content"
+        currentUrl={form.image_url}
+        onUpload={(url) => set("image_url", url)}
+        label="Image"
+      />
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label className="label">CTA Label</label>
