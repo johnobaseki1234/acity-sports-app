@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { Trophy, ChevronRight } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 
 type Props = {
   tournamentId: string;
@@ -37,8 +38,7 @@ export function TournamentFlyer({ tournamentId, title, sportSlug, imageUrl, date
       {/* Artwork: admin image when provided, branded gradient billboard otherwise */}
       <div className="relative aspect-[16/7] sm:aspect-[16/5] bg-fenrix-charcoal">
         {imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <RemoteImage src={imageUrl} alt="" className="object-cover" sizes="100vw" />
         ) : (
           <div aria-hidden className="absolute inset-0">
             <div className="absolute inset-0 bg-gradient-to-br from-zinc-900 via-fenrix-charcoal to-black" />

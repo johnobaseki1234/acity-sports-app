@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Trophy, Radio, CalendarDays } from "lucide-react";
 import { seriesView, bestOfLabel } from "@/lib/basketball/playoffSeries";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import type { Match, PlayoffSeries, Team } from "@/lib/supabase/types";
 
@@ -150,13 +151,12 @@ function SeriesSide({ team, align, emphasize }: { team: Team | null; align: "lef
   const items = align === "right" ? "items-end text-right" : "items-start text-left";
 
   const crest = team?.logo_url ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={team.logo_url}
-      alt=""
-      className="h-10 w-10 sm:h-14 sm:w-14 rounded-xl object-contain bg-white/5"
+    <div
+      className="relative h-10 w-10 sm:h-14 sm:w-14 rounded-xl overflow-hidden bg-white/5"
       style={{ boxShadow: `0 0 0 1px ${color}44, 0 6px 20px -8px ${color}` }}
-    />
+    >
+      <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="56px" />
+    </div>
   ) : (
     <span
       className="grid h-10 w-10 sm:h-14 sm:w-14 place-items-center rounded-xl text-xs font-black text-white"

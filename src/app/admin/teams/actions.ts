@@ -153,10 +153,11 @@ export type ResetTeamResult =
  * ScorerConsole) — the events disappear from every stats/box-score view,
  * but stay recoverable at the DB level instead of being unrecoverably gone.
  *
- * Note: volleyball match scores/sets aren't derived from match_events by
- * that trigger (it short-circuits for volleyball), so voiding a volleyball
- * team's events clears its logged plays but does not rewrite the match's
- * set/point counters.
+ * Volleyball's set/point counters are derived from match_events by the same
+ * trigger (phase-bu extended it to volleyball, closing audit finding M11),
+ * so voiding a volleyball team's events now recomputes home_sets/away_sets/
+ * home_score/away_score from whatever completed-set points remain, same as
+ * football/basketball.
  */
 export async function resetTeam(teamId: string): Promise<ResetTeamResult> {
   // This voids every event a team ever produced across its whole history — the

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Radio, Trophy } from "lucide-react";
 import { roundLabel } from "@/lib/tournaments/bracket";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import type { Team, TournamentNode } from "@/lib/supabase/types";
 
@@ -145,8 +146,11 @@ function PublicNodeCard({ node }: { node: TournamentNode }) {
 
 function Crest({ team }: { team: Team | null }) {
   if (team?.logo_url) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={team.logo_url} alt="" className="h-5 w-5 shrink-0 rounded object-contain bg-white/5" />;
+    return (
+      <div className="relative h-5 w-5 shrink-0 rounded overflow-hidden bg-white/5">
+        <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="20px" />
+      </div>
+    );
   }
   return (
     <span className="h-5 w-5 shrink-0 rounded" style={{ background: team?.primary_color ?? "#3f3f46" }} />

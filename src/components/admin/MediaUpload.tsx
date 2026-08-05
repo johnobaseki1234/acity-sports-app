@@ -3,6 +3,7 @@
 import { useRef, useState, DragEvent, ChangeEvent } from "react";
 import { uploadToCloudinary } from "@/lib/cloudinary/upload";
 import { cloudinaryUrl } from "@/lib/cloudinary/image";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 
 interface Props {
   folder: string;
@@ -71,10 +72,9 @@ export function MediaUpload({ folder, currentUrl, onUpload, label = "Image" }: P
         }`}
         style={{ backgroundColor: dragOver ? undefined : "rgba(13, 14, 16, 0.4)" }}
       >
-        <div className="w-16 h-16 rounded-xl border border-white/10 bg-fenrix-charcoal overflow-hidden flex items-center justify-center shrink-0">
+        <div className="relative w-16 h-16 rounded-xl border border-white/10 bg-fenrix-charcoal overflow-hidden flex items-center justify-center shrink-0">
           {displayUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={displayUrl} alt="" className="w-full h-full object-cover" />
+            <RemoteImage src={displayUrl} alt="" className="object-cover" sizes="64px" />
           ) : (
             <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">None</span>
           )}

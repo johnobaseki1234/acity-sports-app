@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Plus, Sparkles } from "lucide-react";
 import { deleteSponsor, toggleSponsorActive } from "./actions";
 import type { SponsorSlot } from "@/lib/supabase/types";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 
 export default async function SponsorsPage() {
   const supabase = await createClient();
@@ -31,8 +32,9 @@ export default async function SponsorsPage() {
             <div key={item.id} className="flex items-center justify-between px-5 py-4 gap-4">
               <div className="min-w-0 flex items-center gap-3">
                 {item.logo_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={item.logo_url} alt="" className="w-10 h-10 rounded-lg object-cover border border-white/10 shrink-0" />
+                  <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-white/10 shrink-0">
+                    <RemoteImage src={item.logo_url} alt="" className="object-cover" sizes="40px" />
+                  </div>
                 ) : (
                   <div className="w-10 h-10 rounded-lg bg-white/5 border border-white/10 shrink-0" />
                 )}

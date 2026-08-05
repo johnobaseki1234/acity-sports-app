@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Image from "next/image";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
@@ -232,11 +233,12 @@ function SlideHero({ hero }: { hero: IntroSlide["hero"] }) {
           aria-hidden
           className="pointer-events-none absolute -inset-3 rounded-[2rem] bg-fenrix-volt/15 blur-2xl"
         />
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <Image
           src="/fenrix-logo.png"
           alt=""
-          className="relative h-full w-full rounded-3xl border border-fenrix-volt/25 bg-black object-cover shadow-2xl shadow-black/60"
+          fill
+          sizes="144px"
+          className="rounded-3xl border border-fenrix-volt/25 bg-black object-cover shadow-2xl shadow-black/60"
         />
       </div>
     );

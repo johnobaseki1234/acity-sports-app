@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import type { SponsorSlot } from "@/lib/supabase/types";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 
 /** Fixed bottom sponsorship unit. Renders the active "footer" sponsor if
  *  configured, otherwise falls back to the static Fenrix Partners credit.
@@ -26,8 +27,9 @@ export default function MonetizationBannerClient({ sponsor }: { sponsor: Sponsor
       className="flex items-center gap-2 max-w-5xl mx-auto px-4 sm:px-5 h-9 justify-center"
     >
       {sponsor.logo_url && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={sponsor.logo_url} alt={sponsor.sponsor_name} className="h-5 w-5 rounded object-cover shrink-0" />
+        <div className="relative h-5 w-5 rounded overflow-hidden shrink-0">
+          <RemoteImage src={sponsor.logo_url} alt={sponsor.sponsor_name} className="object-cover" sizes="20px" />
+        </div>
       )}
       <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
         Sponsored by {sponsor.sponsor_name}

@@ -20,6 +20,10 @@ type Props = {
   alt: string;
   className?: string;
   sizes?: string;
+  /** Fires on a broken/404'd image in either render path (optimized or
+   *  plain), e.g. to swap in a fallback glyph — used where a free-text URL
+   *  is uncurated enough that a dead link is a real, expected case. */
+  onError?: () => void;
 };
 
 /**
@@ -36,10 +40,10 @@ type Props = {
  * `remotePatterns` to `**`, which would open an SSRF vector via
  * `/_next/image`.
  */
-export function RemoteImage({ src, alt, className, sizes = "128px" }: Props) {
+export function RemoteImage({ src, alt, className, sizes = "128px", onError }: Props) {
   if (isOptimizable(src)) {
-    return <Image src={src} alt={alt} fill sizes={sizes} className={className} />;
+    return <Image src={src} alt={alt} fill sizes={sizes} className={className} onError={onError} />;
   }
   // eslint-disable-next-line @next/next/no-img-element
-  return <img src={src} alt={alt} className={`absolute inset-0 h-full w-full ${className ?? ""}`} />;
+  return <img src={src} alt={alt} onError={onError} className={`absolute inset-0 h-full w-full ${className ?? ""}`} />;
 }

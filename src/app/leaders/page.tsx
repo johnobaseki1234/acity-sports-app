@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { LeagueTags } from "@/components/home/LeagueTags";
 import { leagueTagLabel } from "@/lib/utils/leagueLabel";
 import { calculatePPG, calculateRPG, calculateAPG, calculateFGPercent } from "@/lib/stats/basketball";
@@ -576,8 +577,11 @@ function LeagueLeadersContent() {
 /** Small circular player headshot with jersey-number fallback. */
 function PlayerAvatar({ photoUrl, jerseyNumber, size = "h-8 w-8" }: { photoUrl?: string | null; jerseyNumber?: number | string | null; size?: string }) {
   if (photoUrl) {
-    // eslint-disable-next-line @next/next/no-img-element
-    return <img src={photoUrl} alt="" className={`${size} shrink-0 rounded-full object-cover bg-zinc-800 border border-white/10`} />;
+    return (
+      <div className={`relative ${size} shrink-0 rounded-full overflow-hidden bg-zinc-800 border border-white/10`}>
+        <RemoteImage src={photoUrl} alt="" className="object-cover" sizes="40px" />
+      </div>
+    );
   }
   return (
     <span className={`${size} shrink-0 grid place-items-center rounded-full bg-zinc-800 border border-white/10 text-[9px] font-black text-zinc-400`}>

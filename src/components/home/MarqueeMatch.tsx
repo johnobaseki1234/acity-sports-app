@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Radio, ArrowRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime, periodShortTag } from "@/lib/utils/match";
 import { matchCompetitionName } from "@/lib/competitions/labels";
 import type { Match, Team } from "@/lib/supabase/types";
@@ -132,13 +133,12 @@ function MarqueeSide({ team, align }: { team?: Team; align: "left" | "right" }) 
   return (
     <div className={`flex min-w-0 flex-col gap-2 ${items}`}>
       {team?.logo_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={team.logo_url}
-          alt=""
-          className="h-12 w-12 rounded-xl bg-white/5 object-contain sm:h-16 sm:w-16"
+        <div
+          className="relative h-12 w-12 rounded-xl bg-white/5 overflow-hidden sm:h-16 sm:w-16"
           style={{ boxShadow: `0 0 0 1px ${color}44, 0 8px 24px -10px ${color}` }}
-        />
+        >
+          <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="64px" />
+        </div>
       ) : (
         <span
           className="grid h-12 w-12 place-items-center rounded-xl text-sm font-black uppercase tracking-wider text-white sm:h-16 sm:w-16"

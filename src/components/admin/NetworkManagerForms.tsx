@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { uploadImage } from "@/lib/storage/uploadImage";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import type { Sport, School } from "@/lib/supabase/types";
 import { addSchool, updateSchool } from "@/app/admin/network/actions";
 
@@ -85,15 +86,13 @@ export function SchoolForm({ school }: { school?: School }) {
         <label className="label">School Logo</label>
         <div className="flex items-center gap-3">
           <div
-            className="w-14 h-14 rounded-lg border border-zinc-200 dark:border-white/10 bg-white/5 flex items-center justify-center overflow-hidden text-xs font-bold text-zinc-500"
+            className="relative w-14 h-14 rounded-lg border border-zinc-200 dark:border-white/10 bg-white/5 flex items-center justify-center overflow-hidden text-xs font-bold text-zinc-500"
             style={!logoUrl && !logoFile ? { background: primaryColor } : undefined}
           >
             {logoFile ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={URL.createObjectURL(logoFile)} alt="" className="w-full h-full object-contain" />
+              <RemoteImage src={URL.createObjectURL(logoFile)} alt="" className="object-contain" sizes="56px" />
             ) : logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={logoUrl} alt="" className="w-full h-full object-contain" />
+              <RemoteImage src={logoUrl} alt="" className="object-contain" sizes="56px" />
             ) : (
               shortName || "Logo"
             )}

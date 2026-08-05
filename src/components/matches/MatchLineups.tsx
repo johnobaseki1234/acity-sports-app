@@ -5,6 +5,7 @@ import { Ban, ClipboardList } from "lucide-react";
 import type { MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
 import { reconcileMatchEvents } from "@/lib/stats/reconciliation";
 import { CaptainBadge } from "@/components/ui/CaptainBadge";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { normalizeRowSpacing, toFullPitch } from "@/components/matches/lineupGeometry";
 
 type Props = {
@@ -456,13 +457,12 @@ function PlayerMarker({
       <span className="relative block">
         {player.photo_url ? (
           <>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={player.photo_url}
-              alt=""
-              className="h-7 w-7 sm:h-10 sm:w-10 rounded-full object-cover bg-zinc-800 border-2 shadow-lg"
+            <span
+              className="relative block h-7 w-7 sm:h-10 sm:w-10 rounded-full overflow-hidden bg-zinc-800 border-2 shadow-lg"
               style={{ borderColor: color }}
-            />
+            >
+              <RemoteImage src={player.photo_url} alt="" className="object-cover" sizes="40px" />
+            </span>
             {/* A photo would otherwise hide the shirt number, so it rides
                 along as a chip rather than being lost. */}
             <span
@@ -538,8 +538,9 @@ function TeamBanner({ team, submitted, bottom }: { team?: Team; submitted: boole
       style={{ background: `${color}1f` }}
     >
       {team?.logo_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={team.logo_url} alt="" className="h-7 w-7 shrink-0 rounded-lg object-contain bg-white/5 border border-white/10" />
+        <div className="relative h-7 w-7 shrink-0 rounded-lg overflow-hidden bg-white/5 border border-white/10">
+          <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="28px" />
+        </div>
       ) : (
         <span
           className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-[9px] font-black text-white"
@@ -619,13 +620,12 @@ function BenchRow({
               >
                 <span className="relative block">
                   {p.photo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={p.photo_url}
-                      alt=""
-                      className="h-9 w-9 rounded-full object-cover bg-zinc-800 border-2"
+                    <span
+                      className="relative block h-9 w-9 rounded-full overflow-hidden bg-zinc-800 border-2"
                       style={{ borderColor: `${color}88` }}
-                    />
+                    >
+                      <RemoteImage src={p.photo_url} alt="" className="object-cover" sizes="36px" />
+                    </span>
                   ) : (
                     <span
                       className="grid h-9 w-9 place-items-center rounded-full text-[10px] font-black text-white border border-white/20 tabular-nums"

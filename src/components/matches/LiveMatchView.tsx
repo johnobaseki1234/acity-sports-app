@@ -52,6 +52,22 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
   const [lineups, setLineups] = useState<MatchLineup[]>(initialLineups);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
 
+  // Kept current every render (not just at subscribe-time) so the realtime
+  // handlers below can hydrate a new event's player/team from data already in
+  // memory instead of re-querying Supabase — with a live derby drawing
+  // hundreds of concurrent viewers, one goal used to mean one enrichment
+  // query PER VIEWER (audit M5). The roster + home/away team objects are
+  // already loaded client-side; they don't need a round trip to re-join.
+  const hydrationRef = useRef({ roster, homeTeam: match.home_team, awayTeam: match.away_team });
+  hydrationRef.current = { roster, homeTeam: match.home_team, awayTeam: match.away_team };
+
+  function hydrateEvent(raw: MatchEvent): MatchEvent {
+    const { roster, homeTeam, awayTeam } = hydrationRef.current;
+    const player = raw.player_id ? roster.find((p) => p.id === raw.player_id) : undefined;
+    const team = raw.team_id === homeTeam?.id ? homeTeam : raw.team_id === awayTeam?.id ? awayTeam : undefined;
+    return { ...raw, player: player ?? raw.player, team: team ?? raw.team };
+  }
+
   const urlTab = searchParams.get("tab");
   const [tab, setTabState] = useState<Tab>(
     VALID_TABS.includes(urlTab as Tab) ? (urlTab as Tab) : "center"
@@ -122,27 +138,19 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         }, (payload) => setMatch((prev) => ({ ...prev, ...payload.new })))
         .on("postgres_changes", {
           event: "INSERT", schema: "public", table: "match_events", filter: `match_id=eq.${match.id}`,
-        }, async (payload) => {
-          const { data } = await supabase
-            .from("match_events")
-            .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
-            .eq("id", payload.new.id)
-            .single();
-          if (data) setEvents((prev) =>
-            prev.some((e) => e.id === data.id) ? prev : [data as MatchEvent, ...prev]
+        }, (payload) => {
+          const hydrated = hydrateEvent(payload.new as MatchEvent);
+          setEvents((prev) =>
+            prev.some((e) => e.id === hydrated.id) ? prev : [hydrated, ...prev]
           );
         })
-        // Void / re-attribution edits arrive as UPDATEs — refresh the row in place
+        // Void / re-attribution edits arrive as UPDATEs — patch the row in place
         // so the timeline and derived box scores stay in sync with the ledger.
         .on("postgres_changes", {
           event: "UPDATE", schema: "public", table: "match_events", filter: `match_id=eq.${match.id}`,
-        }, async (payload) => {
-          const { data } = await supabase
-            .from("match_events")
-            .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
-            .eq("id", payload.new.id)
-            .single();
-          if (data) setEvents((prev) => prev.map((e) => (e.id === data.id ? (data as MatchEvent) : e)));
+        }, (payload) => {
+          const hydrated = hydrateEvent(payload.new as MatchEvent);
+          setEvents((prev) => prev.map((e) => (e.id === hydrated.id ? hydrated : e)));
         })
         .on("postgres_changes", {
           event: "DELETE", schema: "public", table: "match_events",

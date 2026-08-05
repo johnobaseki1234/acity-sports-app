@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import Link from "next/link";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
 import {
   computeSingleGameStats,
@@ -191,12 +192,9 @@ function PlayerNameCell({ player, matchId }: { player: Player; matchId?: string 
       className="group/pl flex items-center gap-2 text-left w-full transition-all active:scale-[0.98] hover:opacity-100 opacity-95"
     >
       {player.photo_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={player.photo_url}
-          alt=""
-          className="h-6 w-6 shrink-0 rounded-md object-cover bg-zinc-800 border border-white/10"
-        />
+        <div className="relative h-6 w-6 shrink-0 rounded-md overflow-hidden bg-zinc-800 border border-white/10">
+          <RemoteImage src={player.photo_url} alt="" className="object-cover" sizes="24px" />
+        </div>
       ) : (
         <span className="grid place-items-center h-6 w-6 shrink-0 rounded-md bg-white/10 text-[10px] font-bold tabular-nums text-zinc-300">
           {player.jersey_number}

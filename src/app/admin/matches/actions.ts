@@ -4,6 +4,80 @@ import { revalidatePath } from "next/cache";
 import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 
 export type MatchActionResult = { ok: true } | { ok: false; error: string };
+export type BulkMatchActionResult = { ok: true; count: number } | { ok: false; error: string };
+
+function revalidateMatchSurfaces() {
+  revalidatePath("/admin/matches", "layout");
+  revalidatePath("/fixtures", "layout");
+  revalidatePath("/standings", "layout");
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Bulk status change — "postpone every match on Saturday" or "cancel this
+ * whole matchday" without opening each fixture one at a time (audit M10:
+ * bulk import already existed, bulk edit didn't). Restricted to matches that
+ * haven't been played yet: a match already live/finished doesn't have a
+ * "status" edit that makes sense from a list view, so it's silently skipped
+ * rather than erroring the whole batch over one already-started fixture.
+ */
+export async function bulkSetMatchStatus(
+  matchIds: string[],
+  status: "postponed" | "cancelled" | "scheduled"
+): Promise<BulkMatchActionResult> {
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  if (matchIds.length === 0) return { ok: false, error: "No matches selected." };
+  const { supabase, userId } = admin.ctx;
+
+  const { data, error } = await supabase
+    .from("matches")
+    .update({ status })
+    .in("id", matchIds)
+    .in("status", ["scheduled", "postponed", "cancelled"])
+    .select("id");
+  if (error) return { ok: false, error: error.message };
+
+  await auditLog(userId, "match.bulk_status", { type: "match", id: matchIds.join(","), label: `${data?.length ?? 0} matches` }, { status });
+  revalidateMatchSurfaces();
+  return { ok: true, count: data?.length ?? 0 };
+}
+
+/**
+ * Bulk reschedule — shifts every selected match's kickoff by a fixed offset
+ * (the "push everything back 2 hours" / "move Saturday's card to Sunday"
+ * rain-out case). Applied per-row in JS rather than a single SQL `interval`
+ * update so each match's own `scheduled_at` is the only thing read, no
+ * timezone-sensitive date arithmetic happens in the query itself.
+ */
+export async function bulkRescheduleMatches(
+  matchIds: string[],
+  shiftMs: number
+): Promise<BulkMatchActionResult> {
+  const admin = await checkAdmin();
+  if (!admin.ok) return { ok: false, error: admin.error };
+  if (matchIds.length === 0) return { ok: false, error: "No matches selected." };
+  if (shiftMs === 0) return { ok: false, error: "Pick a non-zero time shift." };
+  const { supabase, userId } = admin.ctx;
+
+  const { data: rows, error: fetchError } = await supabase
+    .from("matches")
+    .select("id, scheduled_at, status")
+    .in("id", matchIds);
+  if (fetchError) return { ok: false, error: fetchError.message };
+
+  const eligible = (rows ?? []).filter((r) => ["scheduled", "postponed"].includes(r.status));
+  let count = 0;
+  for (const row of eligible) {
+    const nextAt = new Date(new Date(row.scheduled_at).getTime() + shiftMs).toISOString();
+    const { error } = await supabase.from("matches").update({ scheduled_at: nextAt }).eq("id", row.id);
+    if (!error) count += 1;
+  }
+
+  await auditLog(userId, "match.bulk_reschedule", { type: "match", id: matchIds.join(","), label: `${count} matches` }, { shift_ms: shiftMs });
+  revalidateMatchSurfaces();
+  return { ok: true, count };
+}
 
 /**
  * Fully deletes a match — any status, not just "scheduled". Explicitly clears

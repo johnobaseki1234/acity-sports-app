@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Users, Save, ShieldAlert, CheckCircle, Lock, Send } from "lucide-react";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 
 type Player = {
   id: string;
@@ -311,8 +312,9 @@ export default function CoachLineupBuilder({ token, matchId, sportSlug, squadSiz
               >
                 <div className="flex items-center gap-2 min-w-0">
                   {player.photo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={player.photo_url} alt="" className="h-7 w-7 shrink-0 rounded-lg object-cover bg-zinc-800 border border-white/10" />
+                    <div className="relative h-7 w-7 shrink-0 rounded-lg overflow-hidden bg-zinc-800 border border-white/10">
+                      <RemoteImage src={player.photo_url} alt="" className="object-cover" sizes="28px" />
+                    </div>
                   ) : (
                     <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white/10 text-[9px] font-black text-zinc-400">
                       #{player.jersey_number}

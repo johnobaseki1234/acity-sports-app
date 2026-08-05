@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Plus, Shield, CalendarRange } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { AdminRowActions } from "@/components/admin/AdminRowActions";
 import { setTeamHidden, deleteTeam } from "./actions";
 import type { Team, Season } from "@/lib/supabase/types";
@@ -140,12 +141,9 @@ function TeamRow({ team }: { team: Team }) {
     <div className="flex items-center justify-between px-5 py-4">
       <div className="flex items-center gap-3">
         {team.logo_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={team.logo_url}
-            alt=""
-            className="w-10 h-10 rounded-2xl object-contain bg-white/5 border border-zinc-200 dark:border-white/10 shadow-sm shrink-0"
-          />
+          <div className="relative w-10 h-10 rounded-2xl overflow-hidden bg-white/5 border border-zinc-200 dark:border-white/10 shadow-sm shrink-0">
+            <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="40px" />
+          </div>
         ) : (
           <div
             className="w-10 h-10 rounded-2xl flex items-center justify-center text-white text-xs font-black shadow-sm shrink-0"

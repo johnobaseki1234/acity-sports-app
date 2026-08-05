@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound, redirect } from "next/navigation";
 import { ScorerConsoleRouter, type ScorerRole } from "@/components/scorer/ScorerConsoleRouter";
+import type { TwoLeggedContext } from "@/lib/scorer/useScorerEngine";
 import type { Match, Sport } from "@/lib/supabase/types";
 
 /**
@@ -48,6 +49,37 @@ export default async function ScoreTokenPage({ params }: { params: Promise<{ tok
     supabase.from("players").select("*").eq("team_id", match.away_team_id).eq("is_active", true).order("jersey_number"),
   ]);
 
+  // Two-legged tie context (football only) — mirrors /scorer/[id] exactly;
+  // see the comment there for why leg 1 vs leg 2 changes what ET/penalties
+  // are allowed.
+  let twoLeggedContext: TwoLeggedContext | null = null;
+  if (sport.slug === "football") {
+    const { data: node } = await supabase
+      .from("tournament_nodes")
+      .select("match_id, leg2_match_id")
+      .eq("two_legged", true)
+      .or(`match_id.eq.${matchId},leg2_match_id.eq.${matchId}`)
+      .maybeSingle();
+    if (node?.match_id === matchId) {
+      twoLeggedContext = { isFirstLeg: true };
+    } else if (node?.leg2_match_id === matchId && node.match_id) {
+      const { data: leg1 } = await supabase
+        .from("matches")
+        .select("home_team_id, away_team_id, home_score, away_score")
+        .eq("id", node.match_id)
+        .single();
+      if (leg1) {
+        twoLeggedContext = {
+          isFirstLeg: false,
+          leg1HomeTeamId: leg1.home_team_id,
+          leg1AwayTeamId: leg1.away_team_id,
+          leg1HomeScore: leg1.home_score ?? 0,
+          leg1AwayScore: leg1.away_score ?? 0,
+        };
+      }
+    }
+  }
+
   // ScorerConsoleRouter picks the right console (volleyball / basketball /
   // football) by sport — see that file for why.
   return (
@@ -60,6 +92,7 @@ export default async function ScoreTokenPage({ params }: { params: Promise<{ tok
       // Without this the console rendered but every write silently failed:
       // a token device has no auth session for the RLS policies to key off.
       scorerToken={token}
+      twoLeggedContext={twoLeggedContext}
     />
   );
 }

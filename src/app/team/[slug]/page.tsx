@@ -327,12 +327,9 @@ function ScoutingMatrix({
               <td className="pl-4 pr-2 py-2">
                 <Link href={`/player/${player.id}`} className="group/pl flex items-center gap-3 min-w-0">
                   {player.photo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={player.photo_url}
-                      alt={player.name}
-                      className="h-8 w-8 shrink-0 rounded-lg object-cover border border-white/10"
-                    />
+                    <div className="relative h-8 w-8 shrink-0 rounded-lg overflow-hidden border border-white/10">
+                      <RemoteImage src={player.photo_url} alt={player.name} className="object-cover" sizes="32px" />
+                    </div>
                   ) : (
                     <span
                       className="grid place-items-center h-8 w-8 shrink-0 rounded-lg font-black text-xs tabular-nums text-white"
@@ -670,16 +667,7 @@ function FootballRoster({
       </div>
 
       {goalkeepers.length > 0 && (
-        <>
-          <FootballStatTable title="Goalkeepers" rows={goalkeepers} isGoalkeeper teamColor={teamColor} />
-          {/* M7: clean sheets / goals against are attributed to any keeper who
-              started in the GK slot for the whole match, since Fenrix has no
-              per-spell concession data. State the limitation rather than imply
-              a precision the data doesn't have. */}
-          <p className="mt-1.5 text-[10px] leading-snug text-zinc-500">
-            Clean sheets &amp; goals against count the full match for the listed keeper; mid-match keeper changes are not yet split by minute.
-          </p>
-        </>
+        <FootballStatTable title="Goalkeepers" rows={goalkeepers} isGoalkeeper teamColor={teamColor} />
       )}
       {defenders.length > 0 && (
         <FootballStatTable title="Defenders" rows={defenders} isGoalkeeper={false} teamColor={teamColor} />

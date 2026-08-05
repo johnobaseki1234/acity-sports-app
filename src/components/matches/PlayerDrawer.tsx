@@ -6,6 +6,7 @@ import { X, Target } from "lucide-react";
 import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
 import { computeSingleGameStats, totalRebounds, pct, EMPTY_GAME_STATS } from "@/lib/utils/singleGameStats";
 import { ShotDistribution } from "@/components/matches/ShotDistribution";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { fetchCareerAverages, type CareerAverages } from "@/lib/stats/careerAverages";
 import { buildFootballPlayerLine, type FootballPlayerLine } from "@/lib/football/matchRating";
 import { ratingTone } from "@/lib/ratings/football";
@@ -104,12 +105,9 @@ export function PlayerDrawer({ player, team, events, sport, lineups = [], match,
               <div className="flex items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-3 min-w-0">
                   {player.photo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={player.photo_url}
-                      alt=""
-                      className="h-12 w-12 shrink-0 rounded-2xl object-cover bg-zinc-800 border border-white/10"
-                    />
+                    <div className="relative h-12 w-12 shrink-0 rounded-2xl overflow-hidden bg-zinc-800 border border-white/10">
+                      <RemoteImage src={player.photo_url} alt="" className="object-cover" sizes="48px" />
+                    </div>
                   ) : (
                     <span className="grid place-items-center h-12 w-12 shrink-0 rounded-2xl font-black text-lg tabular-nums text-black bg-fenrix-volt">
                       {player.jersey_number}

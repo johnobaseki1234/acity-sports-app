@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeftRight, ArrowRight, StickyNote, ArrowDownLeft, ArrowUpRight, Lock, LockOpen } from "lucide-react";
 import { createPublicClient } from "@/lib/supabase/public";
 import { LeagueTags } from "@/components/home/LeagueTags";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { isSeasonLive } from "@/lib/utils/leagues";
 import type { Season, Team, Transfer, TransferType } from "@/lib/supabase/types";
 
@@ -150,12 +151,9 @@ function TransferCard({ transfer }: { transfer: Transfer }) {
         {/* Player identity */}
         <Link href={player ? `/player/${player.id}` : "#"} className="group flex items-center gap-3 sm:w-56 shrink-0 min-w-0">
           {player?.photo_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={player.photo_url}
-              alt=""
-              className="h-14 w-14 shrink-0 rounded-xl object-cover bg-zinc-800 border border-white/10"
-            />
+            <div className="relative h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-zinc-800 border border-white/10">
+              <RemoteImage src={player.photo_url} alt="" className="object-cover" sizes="56px" />
+            </div>
           ) : (
             <span
               className="grid h-14 w-14 shrink-0 place-items-center rounded-xl text-sm font-black text-white border border-white/10"
@@ -203,8 +201,9 @@ function TransferCard({ transfer }: { transfer: Transfer }) {
 
 function TransferTeam({ team, fallback, align }: { team?: Team; fallback: string; align: "left" | "right" }) {
   const logo = team?.logo_url ? (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={team.logo_url} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain bg-white/5 border border-white/10" />
+    <div className="relative h-9 w-9 shrink-0 rounded-lg overflow-hidden bg-white/5 border border-white/10">
+      <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="36px" />
+    </div>
   ) : (
     <span
       className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-[10px] font-black text-white"

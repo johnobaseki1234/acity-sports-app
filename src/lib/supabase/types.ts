@@ -167,6 +167,11 @@ export type Match = {
   away_score: number;
   home_sets: number[] | null;
   away_sets: number[] | null;
+  /** Penalty shootout tally (phase-bw). Derived by the score trigger from
+   *  shootout_goal events — never written by the client. NULL when no
+   *  shootout was taken; the match score itself stays at the drawn result. */
+  home_shootout_score?: number | null;
+  away_shootout_score?: number | null;
   /** Basketball timeout counters, synced live to every device + public view (phase-ag). */
   home_timeouts_left?: number;
   away_timeouts_left?: number;

@@ -5,12 +5,18 @@ import { enqueue, getQueue, dequeue } from "@/lib/scorer/offlineQueue";
 import { type Keymap, loadKeymap, reverseKeymap } from "@/lib/scorer/hotkeys";
 import { reconcileMatchEvents } from "@/lib/stats/reconciliation";
 import { resolveMatchCaptain } from "@/lib/match/captaincy";
+import { computeShootoutState, type ShootoutKick, type ShootoutSide } from "@/lib/football/shootout";
+import { FOOTBALL_SHOOTOUT_PERIOD, FOOTBALL_EXTRA_TIME_PERIODS } from "@/lib/football/matchPhases";
 import type { Match, Player, Sport, EventTypeConfig, MatchEvent } from "@/lib/supabase/types";
 import { computePeriodScores } from "@/lib/utils/periodScores";
 import { currentFootballMinute } from "@/lib/utils/matchClock";
 import { notifyMatchStarted, notifyMatchEnded, notifyKeyMoment, generateRecapCard, advanceCompetitions as postCompetitionSync } from "@/lib/notifications/client";
 
 const GOAL_EVENT_TYPES = new Set(["goal", "penalty_scored"]);
+
+/** Shootout kick outcomes. `penalty_missed` is a legacy spelling still read by
+ *  lib/football/matchPhases.ts, so it's accepted here too. */
+const SHOOTOUT_KICK_TYPES = new Set(["penalty_scored", "penalty_miss", "penalty_missed"]);
 
 /** Period-close tokens that invalidate late-arriving score packets. */
 const PERIOD_CLOSE_TYPES = ["quarter_end", "set_end", "half_end", "match_end"];
@@ -41,6 +47,21 @@ function haptic(pattern: number | number[] = 25) {
 
 export type ScorerRole = "full" | "official" | "home" | "away";
 
+/** Resolved server-side (this match's own row has no idea it's part of a
+ *  two-legged tie — that linkage lives on `tournament_nodes`). Absent for
+ *  every match that isn't leg 1 or leg 2 of a `two_legged` bracket node:
+ *  league fixtures and single-match knockouts keep deciding "level at full
+ *  time" from their own score, unchanged. */
+export type TwoLeggedContext =
+  | { isFirstLeg: true }
+  | {
+      isFirstLeg: false;
+      leg1HomeTeamId: string;
+      leg1AwayTeamId: string;
+      leg1HomeScore: number;
+      leg1AwayScore: number;
+    };
+
 export type ScorerProps = {
   match: Match;
   sport: Sport;
@@ -52,6 +73,7 @@ export type ScorerProps = {
    *  write, since a token holder never gets a Supabase auth session for RLS
    *  to key off. Absent for the normal authenticated /scorer/[id] path. */
   scorerToken?: string;
+  twoLeggedContext?: TwoLeggedContext | null;
 };
 
 type PendingEvent = {
@@ -76,7 +98,7 @@ type PendingEvent = {
  * logic (`logEvent`, `commitControl`, ledger void/restore) stays a single
  * source of truth instead of being duplicated per sport.
  */
-export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayPlayers, role = "full", scorerToken }: ScorerProps) {
+export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayPlayers, role = "full", scorerToken, twoLeggedContext = null }: ScorerProps) {
   const router = useRouter();
   const supabase = createClient();
 
@@ -940,7 +962,11 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     setSaving(true);
 
     const period = match.current_period || 1;
-    const affectsScore = Boolean(eventType.affects_score && eventType.score_value);
+    // A shootout kick never moves the match score — the DB trigger excludes
+    // period >= 5 for football, so bumping it optimistically here would show a
+    // wrong scoreline until realtime corrected it back a moment later.
+    const isShootoutKick = sport.slug === "football" && period >= FOOTBALL_SHOOTOUT_PERIOD;
+    const affectsScore = Boolean(eventType.affects_score && eventType.score_value) && !isShootoutKick;
     const isHome = teamId === match.home_team_id;
     // Own goals are logged against the scoring player's own team (correct for
     // box-score attribution) but the point goes to the opponent on the board.
@@ -1102,7 +1128,14 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     // short-circuits on sport slug, because sets are not a ledger sum) — and
     // volleyball never reaches this component; it has its own console.
 
-    if (sport.slug === "football" && GOAL_EVENT_TYPES.has(eventType.type)) {
+    // A converted shootout kick is a `penalty_scored` too, but it is not a
+    // goal — pushing "GOAL!" to every follower for each of ten kicks would be
+    // both wrong and a notification storm.
+    if (
+      sport.slug === "football" &&
+      GOAL_EVENT_TYPES.has(eventType.type) &&
+      period < FOOTBALL_SHOOTOUT_PERIOD
+    ) {
       notifyKeyMoment(notifyTarget, { eventType: eventType.type, playerId: player?.id, playerName: player?.name });
     }
 
@@ -1235,6 +1268,138 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   // Canonical newest-first order by the monotonic sequence (Phase J) — never
   // trusts realtime/optimistic array insertion order.
   const orderedEvents = useMemo(() => reconcileMatchEvents(events, "desc"), [events]);
+
+  // ── Extra time & penalty shootout (football, phase-bw) ──────
+  // Uses the period convention already defined in lib/football/matchPhases.ts
+  // and already read by FootballMatchHero / FootballMatchSummary:
+  //   periods 1-2 regulation · 3-4 extra time · 5+ shootout,
+  //   a kick being a penalty_scored / penalty_miss event in period >= 5.
+  // Nothing could produce those periods before this — the console ended every
+  // football match at period 2 — so this is the writer for a reader that was
+  // built and waiting. Everything is derived from the ledger, so voiding a
+  // mis-tapped kick rewinds the score, the turn order and sudden death at once.
+  const inShootoutPeriod = (match.current_period ?? 1) >= FOOTBALL_SHOOTOUT_PERIOD;
+
+  const shootoutKicks: ShootoutKick[] = useMemo(() => {
+    return reconcileMatchEvents(events, "asc")
+      .filter(
+        (ev) =>
+          !ev.voided_at &&
+          (ev.period ?? 1) >= FOOTBALL_SHOOTOUT_PERIOD &&
+          SHOOTOUT_KICK_TYPES.has(ev.event_type)
+      )
+      .map((ev) => ({
+        side: (ev.team_id === match.home_team_id ? "home" : "away") as ShootoutSide,
+        scored: ev.event_type === "penalty_scored",
+      }));
+  }, [events, match.home_team_id]);
+
+  const shootoutState = useMemo(() => computeShootoutState(shootoutKicks), [shootoutKicks]);
+
+  const isShootoutActive =
+    sport.slug === "football" && inShootoutPeriod && match.status !== "finished";
+
+  /** Leg 1 of a two-legged tie is never decided on the night — a level (or
+   *  even a losing) scoreline just carries into leg 2 on aggregate, so ET/
+   *  penalties are never offered there regardless of the score. Leg 2 checks
+   *  the AGGREGATE across both legs, not its own scoreline alone: a leg 2
+   *  that's 1-2 on the night can still be level overall if leg 1 swung the
+   *  other way — this mirrors the aggregate math the phase-bw bracket
+   *  trigger already uses to decide a winner. */
+  const { effectiveHomeScore, effectiveAwayScore } = useMemo(() => {
+    if (!twoLeggedContext || twoLeggedContext.isFirstLeg) {
+      return { effectiveHomeScore: match.home_score, effectiveAwayScore: match.away_score };
+    }
+    const leg1HomeIsThisHome = twoLeggedContext.leg1HomeTeamId === match.home_team_id;
+    const leg1ScoreForThisHome = leg1HomeIsThisHome
+      ? twoLeggedContext.leg1HomeScore
+      : twoLeggedContext.leg1AwayScore;
+    const leg1ScoreForThisAway = leg1HomeIsThisHome
+      ? twoLeggedContext.leg1AwayScore
+      : twoLeggedContext.leg1HomeScore;
+    return {
+      effectiveHomeScore: leg1ScoreForThisHome + (match.home_score ?? 0),
+      effectiveAwayScore: leg1ScoreForThisAway + (match.away_score ?? 0),
+    };
+  }, [twoLeggedContext, match.home_team_id, match.home_score, match.away_score]);
+
+  const isFirstLegOfTwoLeggedTie = twoLeggedContext?.isFirstLeg === true;
+
+  /** Extra time and penalties are only offered once regulation is done and the
+   *  sides are level — a cup tie needs a decider, a league draw doesn't. */
+  const isFootballLevelAtEnd =
+    sport.slug === "football" &&
+    !isFirstLegOfTwoLeggedTie &&
+    match.status !== "finished" &&
+    effectiveHomeScore === effectiveAwayScore &&
+    (match.current_period ?? 0) >= sportPeriodsCount;
+
+  const canStartExtraTime =
+    isFootballLevelAtEnd && (match.current_period ?? 0) < FOOTBALL_EXTRA_TIME_PERIODS[0];
+  const canStartShootout = isFootballLevelAtEnd && !inShootoutPeriod;
+
+  async function startExtraTime() {
+    if (!confirm("Play extra time? Two further periods will be added.")) return;
+    setSaving(true);
+    const ok = await commitControl({
+      status: "live",
+      current_period: FOOTBALL_EXTRA_TIME_PERIODS[0],
+      period_start_time: new Date().toISOString(),
+      clock_running: true,
+    });
+    if (!ok) { setSaving(false); return; }
+    await logSystemEvent("half_start");
+    setSaving(false);
+  }
+
+  async function startShootout() {
+    if (!confirm("Take this tie to a penalty shootout? The match score stays as it is.")) return;
+    setSaving(true);
+    // Moving to the shootout period is what makes it a shootout — the whole
+    // display layer keys off `period >= 5`. The match stays live (it isn't
+    // decided yet) with the clock stopped.
+    const ok = await commitControl({
+      status: "live",
+      current_period: FOOTBALL_SHOOTOUT_PERIOD,
+      clock_running: false,
+    });
+    if (!ok) { setSaving(false); return; }
+    setSaving(false);
+  }
+
+  async function logShootoutKick(side: ShootoutSide, scored: boolean, player: Player | null) {
+    const et = sportEventTypes.find((x) => x.type === (scored ? "penalty_scored" : "penalty_miss"));
+    if (!et) {
+      raiseSyncAlert("Penalty event types aren't configured for football.");
+      return;
+    }
+    const teamId = side === "home" ? match.home_team_id : match.away_team_id;
+    await logEvent(et, teamId, player);
+  }
+
+  /** Finalises a decided shootout. The match score is untouched — the winner
+   *  is carried by the shootout tally, which the bracket trigger reads. */
+  async function endMatchAfterShootout() {
+    if (!shootoutState.isComplete) return;
+    const winnerName =
+      shootoutState.winner === "home" ? match.home_team?.name : match.away_team?.name;
+    if (!confirm(
+      `End the match? ${winnerName} win ${shootoutState.homeScore}-${shootoutState.awayScore} on penalties.`
+    )) return;
+    setSaving(true);
+    const ok = await commitControl({
+      status: "finished",
+      clock_running: false,
+      finished_at: new Date().toISOString(),
+    });
+    if (!ok) { setSaving(false); return; }
+    await logSystemEvent("match_end");
+    notifyMatchEnded(notifyTarget);
+    generateRecapCard(notifyTarget);
+    advanceCompetitions();
+    setSaving(false);
+    router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
+  }
 
   // Seed each team's on-court 5 once — from the submitted lineup if present,
   // else the first five by jersey. Only for basketball.
@@ -1377,6 +1542,10 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     // Football-specific
     pendingShot, setPendingShot, shotWasSaved, setShotWasSaved, pendingSaveSide, setPendingSaveSide,
     creditSaveToDefendingGk,
+    // Extra time + penalty shootout (football)
+    shootoutState, isShootoutActive, canStartShootout, canStartExtraTime,
+    startExtraTime, startShootout, logShootoutKick, endMatchAfterShootout,
+    isFirstLegOfTwoLeggedTie,
     // Basketball-specific
     onCourt, personalFouls, ejectedIds, flashKey, subSide, setSubSide,
     shotFunnel, setShotFunnel, zoneAwaiting, setZoneAwaiting, resolveZone, resolveShotOutcome, startShot, startMetric,

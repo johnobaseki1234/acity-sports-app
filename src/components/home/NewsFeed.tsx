@@ -6,6 +6,7 @@ import { Megaphone, Newspaper, Star, Clock, ArrowRight, Loader2, Newspaper as Fe
 import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { NEWS_PAGE_SIZE, NEWS_TYPES } from "@/lib/utils/content";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { linkifyEntities, type EntityLink } from "@/lib/utils/entityLinks";
 import type { ContentType, SiteContent } from "@/lib/supabase/types";
 
@@ -111,13 +112,7 @@ function FlyerImage({ src, FallbackIcon }: { src: string | null; FallbackIcon: L
     );
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt=""
-      onError={() => setFailed(true)}
-      className="absolute inset-0 h-full w-full object-cover"
-    />
+    <RemoteImage src={src} alt="" onError={() => setFailed(true)} className="object-cover" sizes="100vw" />
   );
 }
 

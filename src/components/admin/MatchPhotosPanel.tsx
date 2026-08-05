@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Trash2 } from "lucide-react";
 import { MediaUpload } from "@/components/admin/MediaUpload";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { cloudinaryUrl } from "@/lib/cloudinary/image";
 import { addMatchPhoto, deleteMatchPhoto } from "@/app/admin/matches/[id]/photos/actions";
 import type { MatchPhoto } from "@/lib/supabase/types";
@@ -55,9 +56,8 @@ export function MatchPhotosPanel({ matchId, photos }: { matchId: string; photos:
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
           {photos.map((photo) => (
-            <div key={photo.id} className="relative group rounded-xl overflow-hidden border border-white/10 bg-white/5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={cloudinaryUrl(photo.photo_url, { width: 400 })} alt={photo.caption ?? ""} className="w-full aspect-square object-cover" />
+            <div key={photo.id} className="relative group aspect-square rounded-xl overflow-hidden border border-white/10 bg-white/5">
+              <RemoteImage src={cloudinaryUrl(photo.photo_url, { width: 400 })} alt={photo.caption ?? ""} className="object-cover" sizes="(min-width: 640px) 33vw, 50vw" />
               {photo.caption && (
                 <p className="absolute bottom-0 inset-x-0 bg-black/60 text-white text-xs px-2 py-1 truncate">{photo.caption}</p>
               )}

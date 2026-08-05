@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronLeft, Play, Pause, Square, Undo2, X, AlertTriangle, WifiOff, Wifi, Crosshair, Hand } from "lucide-react";
+import { useState } from "react";
+import { ChevronLeft, Play, Pause, Square, Undo2, X, AlertTriangle, WifiOff, Wifi, Crosshair, Hand, Check } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { EventIcon } from "@/components/ui/EventIcon";
 import { EventLog } from "./EventLog";
@@ -10,6 +11,7 @@ import { PickerShell, PickerOption } from "./PickerShell";
 import { ChaosMonkey } from "./ChaosMonkey";
 import { DeviceLinks, LiveClock, Section } from "./ScorerShared";
 import { useScorerEngine, type ScorerProps } from "@/lib/scorer/useScorerEngine";
+import { REGULATION_KICKS, type ShootoutSide, type ShootoutState } from "@/lib/football/shootout";
 import type { EventTypeConfig } from "@/lib/supabase/types";
 
 /** Football's scorer console — pulls all cross-cutting logic (offline queue,
@@ -19,6 +21,9 @@ import type { EventTypeConfig } from "@/lib/supabase/types";
  *  micro-events, and the generic scoring/other-events grid. */
 export function FootballScorerConsole(props: ScorerProps) {
   const e = useScorerEngine(props);
+  // Which shootout kick is awaiting its taker. Local to the console because
+  // it's transient picker state, not part of the match ledger.
+  const [pendingKick, setPendingKick] = useState<{ side: ShootoutSide; scored: boolean } | null>(null);
 
   return (
     <div className="min-h-screen bg-fenrix-charcoal flex flex-col">
@@ -116,6 +121,13 @@ export function FootballScorerConsole(props: ScorerProps) {
             <div className="text-4xl font-black text-white tabular-nums">
               {e.match.home_score} <span className="text-zinc-600">–</span> {e.match.away_score}
             </div>
+            {/* Shootout runs alongside the score, never inside it — the match
+                itself stays a draw. */}
+            {e.isShootoutActive && (
+              <div className="mt-1 text-lg font-black tabular-nums text-fenrix-volt">
+                ({e.shootoutState.homeScore} – {e.shootoutState.awayScore}) pens
+              </div>
+            )}
             {/* One badge silhouette for every status, so the scoreboard doesn't
                 change height as the match moves through its states. */}
             <div className="mt-1.5 flex items-center justify-center gap-2">
@@ -168,7 +180,9 @@ export function FootballScorerConsole(props: ScorerProps) {
           )}
           {e.match.status === "live" && (
             <>
-              {(() => {
+              {/* During a shootout the match ends from the shootout panel, once
+                  the kicks have actually decided it — not from here. */}
+              {!e.isShootoutActive && (() => {
                 const isEndMatch = (e.match.current_period ?? 0) >= e.sportPeriodsCount;
                 return (
                   <button onClick={e.endPeriod} disabled={e.saving} className="fx-btn fx-btn-md fx-btn-amber">
@@ -177,6 +191,19 @@ export function FootballScorerConsole(props: ScorerProps) {
                   </button>
                 );
               })()}
+              {/* Level after the final period: a cup tie needs a decider, a
+                  league draw doesn't — so these sit alongside End Match rather
+                  than replacing it, and the official picks. */}
+              {e.canStartExtraTime && (
+                <button onClick={e.startExtraTime} disabled={e.saving} className="fx-btn fx-btn-md fx-btn-neutral">
+                  <Play className="h-4 w-4" /> Extra Time
+                </button>
+              )}
+              {e.canStartShootout && (
+                <button onClick={e.startShootout} disabled={e.saving} className="fx-btn fx-btn-md fx-btn-volt">
+                  <Crosshair className="h-4 w-4" /> Penalties
+                </button>
+              )}
               {e.orderedEvents.length > 0 && (
                 <button onClick={e.undoLast} disabled={e.saving} className="fx-btn fx-btn-md fx-btn-neutral">
                   <Undo2 className="h-4 w-4" /> Undo
@@ -191,6 +218,20 @@ export function FootballScorerConsole(props: ScorerProps) {
           )}
         </div>
         )}
+        {/* Leg 1 of a two-legged tie is never decided on the night — a level
+            (or losing) scoreline just carries into leg 2 on aggregate, so no
+            ET/penalties button appears above. Say so explicitly rather than
+            leave the official wondering where it went. */}
+        {e.showControls &&
+          e.match.status === "live" &&
+          !e.isShootoutActive &&
+          e.isFirstLegOfTwoLeggedTie &&
+          e.match.home_score === e.match.away_score &&
+          (e.match.current_period ?? 0) >= e.sportPeriodsCount && (
+            <p className="fx-meta text-center mt-2">
+              Leg 1 — level scores carry to leg 2 on aggregate. No extra time or penalties here.
+            </p>
+          )}
       </div>
 
       {/* Device-assignment links — official/full only, and never inside a
@@ -202,8 +243,26 @@ export function FootballScorerConsole(props: ScorerProps) {
         <DeviceLinks matchId={e.match.id} />
       )}
 
+      {/* Shootout takes over the whole event area: once kicks are being taken
+          there is no open play left to log, so showing the normal grids would
+          only invite a mis-tap into a finished match. */}
+      {e.isShootoutActive && (
+        <ShootoutPanel
+          state={e.shootoutState}
+          homeName={e.match.home_team?.short_name ?? "Home"}
+          awayName={e.match.away_team?.short_name ?? "Away"}
+          saving={e.saving}
+          showControls={e.showControls}
+          canScoreHome={e.canScoreHome}
+          canScoreAway={e.canScoreAway}
+          onKick={(side, scored) => setPendingKick({ side, scored })}
+          onEnd={e.endMatchAfterShootout}
+          onUndo={e.undoLast}
+        />
+      )}
+
       {/* Event buttons — only shown when live */}
-      {e.match.status === "live" && (
+      {e.match.status === "live" && !e.isShootoutActive && (
         <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
           {e.visibleSides.length > 0 && e.scoreEventTypes.length > 0 && (
             <Section label="Scoring">
@@ -468,6 +527,29 @@ export function FootballScorerConsole(props: ScorerProps) {
         />
       )}
 
+      {/* Shootout: who took the kick? Attribution is required — a shootout
+          sheet that can't name its takers is the one thing everyone asks for
+          afterwards. Sent-off players are excluded: a red card rules a player
+          out of the shootout entirely. */}
+      {pendingKick && (
+        <PlayerPicker
+          players={(pendingKick.side === "home" ? e.homePlayers : e.awayPlayers).filter(
+            (p) => !e.sentOffIds.has(p.id)
+          )}
+          teamName={
+            pendingKick.side === "home"
+              ? (e.match.home_team?.name ?? "Home")
+              : (e.match.away_team?.name ?? "Away")
+          }
+          eventLabel={pendingKick.scored ? "Scored — who took it?" : "Missed — who took it?"}
+          onSelect={(player) => {
+            e.logShootoutKick(pendingKick.side, pendingKick.scored, player);
+            setPendingKick(null);
+          }}
+          onCancel={() => setPendingKick(null)}
+        />
+      )}
+
       {/* Substitution stage 2 — who came off? */}
       {e.pendingSubOut && (
         <PlayerPicker
@@ -666,6 +748,114 @@ function TeamButtons({ eventTypes, homeTeam, awayTeam, onEvent, saving, sides }:
           })}
         </div>
       ))}
+    </div>
+  );
+}
+
+/**
+ * Shootout HUD. Two big Scored/Missed targets for whichever side is on the
+ * spot, a running tally, and the kick sheet.
+ *
+ * The panel never decides anything itself — `state` is replayed from the
+ * ledger on every render, so voiding a kick with Undo rewinds the score, the
+ * turn order, and the sudden-death flag together.
+ */
+function ShootoutPanel({
+  state,
+  homeName,
+  awayName,
+  saving,
+  showControls,
+  canScoreHome,
+  canScoreAway,
+  onKick,
+  onEnd,
+  onUndo,
+}: {
+  state: ShootoutState;
+  homeName: string;
+  awayName: string;
+  saving: boolean;
+  showControls: boolean;
+  canScoreHome: boolean;
+  canScoreAway: boolean;
+  onKick: (side: ShootoutSide, scored: boolean) => void;
+  onEnd: () => void;
+  onUndo: () => void;
+}) {
+  const onSpot = state.nextKicker;
+  const kickerName = onSpot === "home" ? homeName : awayName;
+  // A role-scoped device only takes its own side's kicks; the official (both
+  // true) takes either.
+  const mayKick = onSpot === "home" ? canScoreHome : onSpot === "away" ? canScoreAway : false;
+
+  return (
+    <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+      <Section label={state.inSuddenDeath ? "Penalties — Sudden Death" : "Penalties"}>
+        <div className="rounded-2xl border border-fenrix-volt/30 bg-fenrix-volt/[0.06] p-4 space-y-4">
+          {/* Tally */}
+          <div className="flex items-center justify-center gap-5">
+            <div className="flex-1 text-right">
+              <div className="fx-label-sm truncate">{homeName}</div>
+              <div className="text-3xl font-black tabular-nums text-white">{state.homeScore}</div>
+            </div>
+            <span className="text-zinc-600 font-black">–</span>
+            <div className="flex-1 text-left">
+              <div className="fx-label-sm truncate">{awayName}</div>
+              <div className="text-3xl font-black tabular-nums text-white">{state.awayScore}</div>
+            </div>
+          </div>
+
+          <p className="text-center fx-meta">
+            {state.isComplete
+              ? `${state.winner === "home" ? homeName : awayName} win on penalties`
+              : state.inSuddenDeath
+                ? `Sudden death — ${kickerName} to take`
+                : `Kick ${Math.max(state.homeKicks, state.awayKicks) + (onSpot === "home" ? 1 : 0)} of ${REGULATION_KICKS} — ${kickerName} to take`}
+          </p>
+
+          {/* Kick entry */}
+          {!state.isComplete && onSpot && (
+            mayKick ? (
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  disabled={saving}
+                  onClick={() => onKick(onSpot, true)}
+                  className="fx-btn fx-btn-lg fx-btn-volt flex-col gap-1 py-5"
+                >
+                  <Check className="h-5 w-5" />
+                  Scored
+                </button>
+                <button
+                  disabled={saving}
+                  onClick={() => onKick(onSpot, false)}
+                  className="fx-btn fx-btn-lg flex-col gap-1 border border-fenrix-crimson/40 bg-fenrix-crimson/10 py-5 text-fenrix-crimson hover:bg-fenrix-crimson/20"
+                >
+                  <X className="h-5 w-5" />
+                  Missed
+                </button>
+              </div>
+            ) : (
+              <p className="text-center fx-meta italic">
+                Waiting for {kickerName}&rsquo;s scorer to log the kick…
+              </p>
+            )
+          )}
+
+          {/* Finalise — only once the kicks have actually decided it */}
+          {state.isComplete && showControls && (
+            <button onClick={onEnd} disabled={saving} className="fx-btn fx-btn-lg fx-btn-volt w-full">
+              <Square className="h-4 w-4" /> End Match ({state.homeScore}–{state.awayScore} pens)
+            </button>
+          )}
+
+          {(state.homeKicks > 0 || state.awayKicks > 0) && (
+            <button onClick={onUndo} disabled={saving} className="fx-btn fx-btn-sm fx-btn-neutral w-full">
+              <Undo2 className="h-4 w-4" /> Undo last kick
+            </button>
+          )}
+        </div>
+      </Section>
     </div>
   );
 }

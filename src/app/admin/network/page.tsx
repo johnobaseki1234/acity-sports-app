@@ -4,6 +4,7 @@ import { Network, Pencil } from "lucide-react";
 import type { School, Season, Sport } from "@/lib/supabase/types";
 import { SchoolForm, NewLeagueForm } from "@/components/admin/NetworkManagerForms";
 import { AdminRowActions } from "@/components/admin/AdminRowActions";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { setSchoolHidden, deleteSchool } from "./actions";
 
 export default async function NetworkManagerPage() {
@@ -45,12 +46,9 @@ export default async function NetworkManagerPage() {
               <div key={school.id} className="px-5 py-4">
                 <div className="flex items-center gap-2.5 mb-2">
                   {school.logo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={school.logo_url}
-                      alt=""
-                      className="h-6 w-6 shrink-0 rounded-lg object-contain bg-white/5 border border-zinc-200 dark:border-white/10"
-                    />
+                    <div className="relative h-6 w-6 shrink-0 rounded-lg overflow-hidden bg-white/5 border border-zinc-200 dark:border-white/10">
+                      <RemoteImage src={school.logo_url} alt="" className="object-contain" sizes="24px" />
+                    </div>
                   ) : (
                     <span
                       className="grid place-items-center h-6 w-6 rounded-lg text-[9px] font-black text-white shrink-0"

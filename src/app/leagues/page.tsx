@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { Users, Trophy } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { isSeasonLive } from "@/lib/utils/leagues";
 import type { Team, Season } from "@/lib/supabase/types";
 
@@ -143,12 +144,9 @@ function TeamCard({ team }: { team: Team }) {
     >
       {/* Team crest / color badge */}
       {team.logo_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={team.logo_url}
-          alt={team.name}
-          className="h-12 w-12 object-contain rounded-lg bg-white/5"
-        />
+        <div className="relative h-12 w-12 rounded-lg overflow-hidden bg-white/5">
+          <RemoteImage src={team.logo_url} alt={team.name} className="object-contain" sizes="48px" />
+        </div>
       ) : (
         <span
           className="grid place-items-center h-12 w-12 rounded-xl text-base font-black text-white shrink-0 shadow-md"

@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { HeaderSearch } from "@/components/ui/HeaderSearch";
@@ -57,9 +58,8 @@ export default function Header() {
         <div className="max-w-5xl mx-auto px-4 sm:px-5 h-16 flex items-center justify-between gap-4">
           {/* Brand lockup */}
           <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
-            <span className="grid place-items-center h-10 w-10 rounded-2xl bg-black shadow-lg shadow-fenrix-volt/10 transition-transform group-active:scale-95 overflow-hidden">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/fenrix-logo.png" alt="FENRIX" className="h-full w-full object-cover" />
+            <span className="relative grid place-items-center h-10 w-10 rounded-2xl bg-black shadow-lg shadow-fenrix-volt/10 transition-transform group-active:scale-95 overflow-hidden">
+              <Image src="/fenrix-logo.png" alt="FENRIX" fill sizes="40px" className="object-cover" />
             </span>
             <span className="leading-tight">
               <span className="block font-extrabold tracking-tight text-[15px] text-white">

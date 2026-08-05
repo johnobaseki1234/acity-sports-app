@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { Users, CalendarClock, ShieldAlert, Plus, Trash2, Pencil, Radar, Send, Lock, CheckCircle2, XCircle, Clock3 } from "lucide-react";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 
 type Team = { id: string; name: string; short_name: string; logo_url: string | null; primary_color: string };
 type Player = {
@@ -97,8 +98,9 @@ export function CoachConsole({ token }: { token: string }) {
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-6">
       <div className="flex items-center gap-3">
         {team.logo_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={team.logo_url} alt="" className="h-12 w-12 rounded-2xl object-contain bg-white/5 border border-white/10" />
+          <div className="relative h-12 w-12 rounded-2xl overflow-hidden bg-white/5 border border-white/10">
+            <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="48px" />
+          </div>
         ) : (
           <span
             className="grid place-items-center h-12 w-12 rounded-2xl text-sm font-black text-white shrink-0"
@@ -187,8 +189,9 @@ function RosterTab({ token, roster, onChange }: { token: string; roster: Player[
           <div key={p.id} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
             <div className="flex items-center gap-3 min-w-0">
               {p.photo_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.photo_url} alt="" className="h-9 w-9 rounded-lg object-cover bg-zinc-800" />
+                <div className="relative h-9 w-9 rounded-lg overflow-hidden bg-zinc-800">
+                  <RemoteImage src={p.photo_url} alt="" className="object-cover" sizes="36px" />
+                </div>
               ) : (
                 <span className="grid h-9 w-9 place-items-center rounded-lg bg-white/10 text-xs font-black text-zinc-400">
                   #{p.jersey_number}
@@ -423,8 +426,9 @@ function RecruitTab({ token }: { token: string }) {
               <div key={p.id} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
                 <div className="flex items-center gap-3 min-w-0">
                   {p.photo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={p.photo_url} alt="" className="h-9 w-9 rounded-lg object-cover bg-zinc-800" />
+                    <div className="relative h-9 w-9 rounded-lg overflow-hidden bg-zinc-800">
+                      <RemoteImage src={p.photo_url} alt="" className="object-cover" sizes="36px" />
+                    </div>
                   ) : (
                     <span className="grid h-9 w-9 place-items-center rounded-lg bg-white/10 text-xs font-black text-zinc-400">
                       #{p.jersey_number}

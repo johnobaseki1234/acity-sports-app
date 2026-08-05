@@ -7,6 +7,7 @@ import type { Match } from "@/lib/supabase/types";
 import { formatMatchTime, periodShortTag } from "@/lib/utils/match";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { FriendlyBadge } from "@/components/ui/FriendlyBadge";
+import { RemoteImage } from "@/components/ui/RemoteImage";
 import { matchCompetitionName } from "@/lib/competitions/labels";
 
 type Props = { match: Match };
@@ -105,12 +106,9 @@ function TeamSide({ team }: { team?: { name: string; short_name: string; slug?: 
   return (
     <div className="min-w-0 flex flex-col items-center gap-2 text-center">
       {team?.logo_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={team.logo_url}
-          alt=""
-          className="h-12 w-12 shrink-0 rounded-2xl object-contain bg-white/5 border border-black/5 dark:border-white/10 shadow-md"
-        />
+        <div className="relative h-12 w-12 shrink-0 rounded-2xl overflow-hidden bg-white/5 border border-black/5 dark:border-white/10 shadow-md">
+          <RemoteImage src={team.logo_url} alt="" className="object-contain" sizes="48px" />
+        </div>
       ) : (
         <span
           className="grid place-items-center h-12 w-12 shrink-0 rounded-2xl text-xs font-black text-white shadow-md"
