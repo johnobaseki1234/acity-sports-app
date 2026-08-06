@@ -7,11 +7,11 @@ export function calculateBasketballRating(
 
   events.forEach((event) => {
     switch (event.event_type) {
-      case "2_pointer":
+      case "points_2":
         rating += 0.2;
         break;
 
-      case "3_pointer":
+      case "points_3":
         rating += 0.4;
         break;
 
