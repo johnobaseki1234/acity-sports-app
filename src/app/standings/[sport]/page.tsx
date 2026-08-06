@@ -364,7 +364,7 @@ export default async function StandingsPage({
 
 // ─── Basketball NBA/NCAA Record Grid ─────────────────────────────────────────
 
-function BasketballStandingsTable({
+export function BasketballStandingsTable({
   rows,
   leagueName,
 }: {
@@ -558,7 +558,7 @@ function PageHeader({
 }
 
 /** Basketball convention: "1.000" for undefeated, otherwise a leading-dot triplet like ".600". */
-function formatWinPct(winPct: number): string {
+export function formatWinPct(winPct: number): string {
   const digits = Math.round(winPct * 1000).toString().padStart(3, "0");
   return winPct >= 1 ? "1.000" : `.${digits}`;
 }

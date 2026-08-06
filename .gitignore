@@ -19,3 +19,9 @@ Fenrix sports design system.zip
 *.pptx
 fenrix-shattered-emblem.png
 _fmttest.mjs
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
