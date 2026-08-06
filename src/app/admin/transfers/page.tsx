@@ -2,9 +2,10 @@ import { createClient } from "@/lib/supabase/server";
 import { TransferForm } from "./TransferForm";
 import { TransferList } from "./TransferList";
 import { RequestsPanel } from "./RequestsPanel";
+import { ResetTransfersPanel } from "./ResetTransfersPanel";
 import type { Player, Season, Team, Transfer, TransferRequest } from "@/lib/supabase/types";
 
-export const metadata = { title: "Transfers — Fenrix Admin" };
+export const metadata = { title: "Transfers — Admin" };
 
 const TRANSFER_SELECT = `
   *,
@@ -58,6 +59,8 @@ export default async function AdminTransfersPage() {
           <TransferList transfers={(transfers ?? []) as unknown as Transfer[]} />
         </div>
       </div>
+
+      <ResetTransfersPanel />
     </div>
   );
 }

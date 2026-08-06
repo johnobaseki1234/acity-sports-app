@@ -15,7 +15,7 @@ export default async function CoachMatchLineupPage({ params }: PageProps) {
       id, scheduled_at,
       home_team:teams!matches_home_team_id_fkey(name),
       away_team:teams!matches_away_team_id_fkey(name),
-      season:seasons(squad_size, sport:sports(slug))
+      season:seasons(id, squad_size, sport:sports(slug))
     `)
     .eq("id", matchId)
     .single();
@@ -30,6 +30,7 @@ export default async function CoachMatchLineupPage({ params }: PageProps) {
 
   const sportSlug = (match.season as any)?.sport?.slug as "football" | "basketball" | undefined;
   const squadSize = (match.season as any)?.squad_size ?? null;
+  const seasonId = (match.season as any)?.id ?? null;
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-6 space-y-4">
@@ -46,6 +47,7 @@ export default async function CoachMatchLineupPage({ params }: PageProps) {
           sportSlug={sportSlug}
           squadSize={squadSize}
           scheduledAt={match.scheduled_at}
+          seasonId={seasonId}
         />
       ) : (
         <p className="text-sm text-zinc-500">Lineup management isn&apos;t available for this sport yet.</p>

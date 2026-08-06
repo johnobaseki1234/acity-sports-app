@@ -63,12 +63,17 @@ function normaliseKind(eventType: string): IncidentKind | null {
 
 /**
  * Formats the minute the way broadcast graphics do. Stoppage time inside a
- * half reads "45+2'", because a raw "47'" in the first half is wrong.
+ * half reads "45+2'", because a raw "47'" in the first half is wrong. The
+ * half length is configurable per match, so a 30-minute half shows "30+2'".
  */
-function formatMinute(raw: number | null | undefined, period: number): string {
+function formatMinute(
+  raw: number | null | undefined,
+  period: number,
+  periodLength: number
+): string {
   if (raw == null) return "";
-  // Regulation halves end at 45 and 90; anything beyond is added time.
-  const boundary = period === 1 ? 45 : period === 2 ? 90 : null;
+  // Regulation halves end at 1× and 2× the period length; beyond is added time.
+  const boundary = period === 1 ? periodLength : period === 2 ? periodLength * 2 : null;
   if (boundary !== null && raw > boundary) return `${boundary}+${raw - boundary}'`;
   return `${raw}'`;
 }
@@ -86,8 +91,10 @@ export function buildKeyIncidents(input: {
   roster: Player[];
   homeTeamId: string;
   awayTeamId: string;
+  /** Regulation half length in minutes — drives stoppage-time labels. */
+  periodLengthMinutes?: number;
 }): KeyIncident[] {
-  const { events, roster, homeTeamId, awayTeamId } = input;
+  const { events, roster, homeTeamId, awayTeamId, periodLengthMinutes = 45 } = input;
   const byId = new Map(roster.map((p) => [p.id, p]));
 
   return reconcileMatchEvents(events, "asc")
@@ -140,7 +147,7 @@ export function buildKeyIncidents(input: {
           id: e.id,
           kind,
           side,
-          minute: formatMinute(e.match_minute, e.period ?? 1),
+          minute: formatMinute(e.match_minute, e.period ?? 1, periodLengthMinutes),
           // Unminuted rows sort last within their period rather than at 0'.
           minuteValue: e.match_minute ?? Number.MAX_SAFE_INTEGER,
           period: e.period ?? 1,

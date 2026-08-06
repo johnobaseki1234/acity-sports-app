@@ -167,6 +167,10 @@ export type Match = {
   away_score: number;
   home_sets: number[] | null;
   away_sets: number[] | null;
+  /** Football regulation half length in minutes (phase-bx). Officials set it
+   *  per match — 30' women's halves, 40' schools games — so the live clock and
+   *  auto-stamped minutes count correctly. NULL = the 45-minute standard. */
+  period_length_minutes?: number | null;
   /** Penalty shootout tally (phase-bw). Derived by the score trigger from
    *  shootout_goal events — never written by the client. NULL when no
    *  shootout was taken; the match score itself stays at the drawn result. */
