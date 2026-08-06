@@ -131,6 +131,14 @@ function basketballStatLines(mine: BasketballAverages, pool: BasketballAverages[
       value: mine.tpPct ?? "—",
       sub: mine.tpPct != null ? sub(pool.map((a) => a.tpPct), mine.tpPct) : "Min 5 attempts",
     },
+    // Lower is better, so no "#N in League" rank sub — that would read as a
+    // player's turnovers/fouls being something to climb the leaderboard on.
+    { label: "TOPG", value: mine.topg },
+    { label: "PFPG", value: mine.pfpg },
+    // No game clock is captured for basketball yet (player_stats.minutes_played
+    // is a hardcoded 0 — see BasketballAverages.mpg), so this is always "—"
+    // rather than a fabricated 0.0.
+    { label: "MPG", value: mine.mpg ?? "—" },
   ];
 }
 
@@ -436,7 +444,7 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
   const STAT_COLUMNS =
     "player_id, sport_slug, team_id, goals, assists, saves, clean_sheets, shots_on_target, " +
     "two_pointers_made, two_pointers_attempted, three_pointers_made, three_pointers_attempted, " +
-    "free_throws_made, free_throws_attempted, rebounds, steals, blocks";
+    "free_throws_made, free_throws_attempted, rebounds, steals, blocks, turnovers, personal_fouls";
 
   const { data: statRows } = await supabase
     .from("player_stats")
