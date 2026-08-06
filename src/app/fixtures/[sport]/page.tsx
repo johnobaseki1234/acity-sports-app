@@ -1,5 +1,7 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/match";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { LeagueTags } from "@/components/home/LeagueTags";
@@ -19,6 +21,16 @@ const STATUS_FILTERS = [
   { label: "Live",     value: "live" },
   { label: "Results",  value: "finished" },
 ] as const;
+
+export async function generateMetadata({ params }: { params: Promise<{ sport: string }> }): Promise<Metadata> {
+  const { sport: sportSlug } = await params;
+  const { data: sport } = await createPublicClient().from("sports").select("name").eq("slug", sportSlug).maybeSingle();
+  const label = sport?.name ?? sportSlug;
+  return {
+    title: `${label} Fixtures`,
+    description: `Upcoming fixtures and recent results for ${label} on Fenrix.`,
+  };
+}
 
 export default async function FixturesPage({
   params,

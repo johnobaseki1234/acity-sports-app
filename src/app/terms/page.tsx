@@ -1,6 +1,6 @@
 import { FileText } from "lucide-react";
 
-export const metadata = { title: "Terms — Fenrix" };
+export const metadata = { title: "Terms of Service" };
 
 export default function TermsPage() {
   return (

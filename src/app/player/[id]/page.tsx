@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { createPublicClient } from "../../../lib/supabase/public";
 import { notFound } from "next/navigation";
 import { Trophy, Shield, Star } from "lucide-react";
@@ -415,6 +416,21 @@ const RATING_TEXT: Record<ReturnType<typeof ratingTone>, string> = {
   average: "text-zinc-100",
   poor: "text-fenrix-crimson",
 };
+
+export async function generateMetadata({ params }: PlayerPageProps): Promise<Metadata> {
+  const { id } = await params;
+  const { data: player } = await createPublicClient()
+    .from("players")
+    .select("name, position, team:teams(name)")
+    .eq("id", id)
+    .maybeSingle();
+  if (!player) return { title: "Player" };
+  const team = (player.team as unknown as { name?: string } | null)?.name;
+  return {
+    title: player.name,
+    description: `${player.name}${player.position ? ` (${player.position})` : ""}${team ? ` — ${team}` : ""} player profile, stats and match log on Fenrix.`,
+  };
+}
 
 export default async function PlayerProfilePage({ params, searchParams }: PlayerPageProps) {
   const { id } = await params;

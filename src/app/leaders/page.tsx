@@ -52,6 +52,9 @@ function CompetitionTab({ label, active, onClick }: { label: string; active: boo
 function LoadingScreen() {
   return (
     <div className="min-h-screen bg-fenrix-charcoal text-white flex items-center justify-center">
+      {/* This is what a crawler sees in the SSR'd HTML — the real <h1> below
+       *  only renders once client-side data fetching finishes (audit fix). */}
+      <h1 className="sr-only">League Leaders | Fenrix Sports</h1>
       <div className="w-8 h-8 border-4 border-white/10 border-t-fenrix-volt rounded-full animate-spin" />
     </div>
   );

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { createPublicClient } from "@/lib/supabase/public";
 import { CalendarDays } from "lucide-react";
 import { FixturesCalendar } from "@/components/fixtures/FixturesCalendar";
@@ -9,6 +10,11 @@ import type { Match } from "@/lib/supabase/types";
 // instead of a cold set of Supabase reads on every hit (audit M4). Was
 // force-dynamic — the opposite of what this read-only calendar needs.
 export const revalidate = 60;
+
+export const metadata: Metadata = {
+  title: "Fixtures",
+  description: "The full schedule of upcoming and past fixtures across every active Fenrix sport.",
+};
 
 const MATCH_SELECT = `
   *,

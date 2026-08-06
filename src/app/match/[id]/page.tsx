@@ -1,9 +1,32 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 import { notFound } from "next/navigation";
 import { LiveMatchView } from "@/components/matches/LiveMatchView";
 import { computeStandings } from "@/lib/utils/standings";
 import { roundLabel } from "@/lib/tournaments/bracket";
 import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport, Team } from "@/lib/supabase/types";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const { data: match } = await createPublicClient()
+    .from("matches")
+    .select("home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name), status, home_score, away_score")
+    .eq("id", id)
+    .maybeSingle();
+  if (!match) return { title: "Match" };
+
+  const home = (match.home_team as unknown as { name?: string } | null)?.name ?? "TBD";
+  const away = (match.away_team as unknown as { name?: string } | null)?.name ?? "TBD";
+  const played = match.status === "finished" && match.home_score !== null && match.away_score !== null;
+  const title = played ? `${home} ${match.home_score}-${match.away_score} ${away}` : `${home} vs ${away}`;
+  return {
+    title,
+    description: played
+      ? `Final result: ${home} ${match.home_score}-${match.away_score} ${away}. Full match stats, events and lineups on Fenrix.`
+      : `Match preview and live score for ${home} vs ${away} on Fenrix.`,
+  };
+}
 
 export default async function MatchPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -89,15 +112,22 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
   }
 
   return (
-    <LiveMatchView
-      match={match as Match}
-      initialEvents={(events ?? []) as MatchEvent[]}
-      sport={match.season.sport as Sport}
-      roster={(roster ?? []) as Player[]}
-      lineups={(lineups ?? []) as MatchLineup[]}
-      standings={standings}
-      knockoutRound={knockoutRound}
-      photos={(photos ?? []) as MatchPhoto[]}
-    />
+    <>
+      {/* LiveMatchView shows the scoreboard visually but never emits a real
+       *  <h1> (audit fix: /match/[id] had no <h1>). */}
+      <h1 className="sr-only">
+        {match.home_team?.name ?? "TBD"} vs {match.away_team?.name ?? "TBD"}
+      </h1>
+      <LiveMatchView
+        match={match as Match}
+        initialEvents={(events ?? []) as MatchEvent[]}
+        sport={match.season.sport as Sport}
+        roster={(roster ?? []) as Player[]}
+        lineups={(lineups ?? []) as MatchLineup[]}
+        standings={standings}
+        knockoutRound={knockoutRound}
+        photos={(photos ?? []) as MatchPhoto[]}
+      />
+    </>
   );
 }

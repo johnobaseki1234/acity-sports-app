@@ -6,7 +6,7 @@ import { RemoteImage } from "@/components/ui/RemoteImage";
 import { isSeasonLive } from "@/lib/utils/leagues";
 import type { Season, Team, Transfer, TransferType } from "@/lib/supabase/types";
 
-export const metadata = { title: "Transfers — Fenrix Sports" };
+export const metadata = { title: "Transfers", description: "Browse the transfer market, recruit free agents and track squad movement across Fenrix leagues." };
 
 // Transfer/registration data is identical for every visitor and changes on
 // the order of minutes, not seconds — cache and revalidate at most once a

@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { BulkImportClient } from "./BulkImportClient";
 import type { Season } from "@/lib/supabase/types";
 
-export const metadata = { title: "Bulk Import — Fenrix Admin" };
+export const metadata = { title: "Bulk Import — Admin" };
 
 export default async function BulkImportPage() {
   const supabase = await createClient();

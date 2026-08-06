@@ -1,4 +1,6 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 import { notFound } from "next/navigation";
 import { Trophy, CalendarRange } from "lucide-react";
 import { PublicBracketTree, bracketChampion } from "@/components/tournaments/PublicBracketTree";
@@ -71,6 +73,16 @@ type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ stag
 /** Public bracket view — single-elimination for most sports, best-of-N series
  *  for basketball, and (phase-bt) an embedded cup stage of a league season
  *  when `?stage=` names one. Homepage flyers deep-link here. */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  const { data: season } = await createPublicClient().from("seasons").select("name").eq("id", id).maybeSingle();
+  if (!season) return { title: "Tournament" };
+  return {
+    title: season.name,
+    description: `${season.name} bracket, fixtures and results on Fenrix.`,
+  };
+}
+
 export default async function PublicTournamentPage({ params, searchParams }: PageProps) {
   const { id } = await params;
   const { stage: stageParam } = await searchParams;

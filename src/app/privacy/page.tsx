@@ -1,6 +1,6 @@
 import { ShieldCheck } from "lucide-react";
 
-export const metadata = { title: "Privacy — Fenrix" };
+export const metadata = { title: "Privacy Policy" };
 
 export default function PrivacyPage() {
   return (

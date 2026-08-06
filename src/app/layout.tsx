@@ -10,7 +10,10 @@ import MonetizationBanner from "../components/layout/MonetizationBanner";
 import ServiceWorkerRegister from "../components/pwa/ServiceWorkerRegister";
 
 export const metadata: Metadata = {
-  title: "Fenrix Sports",
+  title: {
+    default: "Fenrix Sports",
+    template: "%s | Fenrix Sports",
+  },
   description: "The Collegiate Sports Operating Ecosystem — live scores, fixtures and standings.",
   manifest: "/manifest.json",
   appleWebApp: {

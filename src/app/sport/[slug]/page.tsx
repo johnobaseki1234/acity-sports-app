@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -19,6 +20,16 @@ const SPORT_META: Record<string, { label: string }> = {
   basketball: { label: "Basketball" },
   volleyball: { label: "Volleyball" },
 };
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const { slug } = await params;
+  const meta = SPORT_META[slug];
+  if (!meta) return { title: "Sport" };
+  return {
+    title: meta.label,
+    description: `Live scores, upcoming fixtures and recent results for ${meta.label} on Fenrix.`,
+  };
+}
 
 export default async function SportPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;

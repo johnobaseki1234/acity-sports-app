@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { createPublicClient } from "../../../lib/supabase/public";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -29,6 +30,20 @@ type CareerStats = CareerTotals & {
 // Public team page (roster, staff, season stats) — cache and revalidate at
 // most once a minute rather than a cold read set per hit (audit M4).
 export const revalidate = 60;
+
+export async function generateMetadata({ params }: TeamPageProps): Promise<Metadata> {
+  const { slug } = await params;
+  const { data: team } = await createPublicClient()
+    .from("teams")
+    .select("name")
+    .eq("slug", slug)
+    .maybeSingle();
+  if (!team) return { title: "Team" };
+  return {
+    title: team.name,
+    description: `${team.name} roster, staff and season stats on Fenrix.`,
+  };
+}
 
 export default async function TeamProfilePage({ params }: TeamPageProps) {
   const { slug } = await params;

@@ -2,7 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { ResetCompetitionPanel, type ResettableSeason } from "@/components/admin/ResetCompetitionPanel";
 import type { Season } from "@/lib/supabase/types";
 
-export const metadata = { title: "Reset Competition Data — Fenrix Admin" };
+export const metadata = { title: "Reset Competition Data — Admin" };
 
 export default async function ResetPage() {
   const supabase = await createClient();

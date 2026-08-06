@@ -19,7 +19,7 @@ type SportGroup = {
   seasons: SeasonWithTeams[];
 };
 
-export const metadata = { title: "Leagues — Fenrix Sports" };
+export const metadata = { title: "Leagues", description: "Every active league and division across football, basketball and volleyball on Fenrix." };
 
 export default async function LeaguesPage() {
   const supabase = await createClient();

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createPublicClient } from "@/lib/supabase/public";
@@ -46,6 +47,16 @@ const MATCH_SELECT = `
   away_team:teams!matches_away_team_id_fkey(*),
   season:seasons(*, sport:sports(*))
 `;
+
+export async function generateMetadata({ params }: { params: Promise<{ sport: string }> }): Promise<Metadata> {
+  const { sport: sportSlug } = await params;
+  const { data: sport } = await createPublicClient().from("sports").select("name").eq("slug", sportSlug).maybeSingle();
+  const label = sport?.name ?? sportSlug;
+  return {
+    title: `${label} Standings`,
+    description: `Live league table and standings for ${label} on Fenrix.`,
+  };
+}
 
 export default async function StandingsPage({
   params,

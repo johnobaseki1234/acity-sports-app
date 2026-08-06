@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getUserRole } from "@/lib/supabase/roles";
 import { ScrollText } from "lucide-react";
 
-export const metadata = { title: "Audit Log — Fenrix Admin" };
+export const metadata = { title: "Audit Log — Admin" };
 export const dynamic = "force-dynamic";
 
 type AuditRow = {

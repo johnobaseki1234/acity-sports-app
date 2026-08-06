@@ -1,6 +1,8 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createPublicClient } from "@/lib/supabase/public";
 import { BackButton } from "@/components/ui/BackButton";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { Radio, Trophy } from "lucide-react";
@@ -17,6 +19,22 @@ type PageProps = { params: Promise<{ id: string }> };
 
 /** Dedicated basketball playoff SERIES view — record + every game, capped to
  *  the best-of length. Games beyond those played show UPCOMING / TBD. */
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { id } = await params;
+  const { data: series } = await createPublicClient()
+    .from("playoff_series")
+    .select("team_a:teams!playoff_series_team_a_id_fkey(name), team_b:teams!playoff_series_team_b_id_fkey(name)")
+    .eq("id", id)
+    .maybeSingle();
+  if (!series) return { title: "Playoff Series" };
+  const a = (series.team_a as unknown as { name?: string } | null)?.name ?? "TBD";
+  const b = (series.team_b as unknown as { name?: string } | null)?.name ?? "TBD";
+  return {
+    title: `${a} vs ${b}`,
+    description: `Playoff series tracker: ${a} vs ${b} — game-by-game results on Fenrix.`,
+  };
+}
+
 export default async function PlayoffSeriesPage({ params }: PageProps) {
   const { id } = await params;
   const supabase = await createClient();

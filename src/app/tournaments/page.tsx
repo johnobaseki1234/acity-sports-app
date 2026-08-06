@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { Trophy, CalendarRange, ChevronRight } from "lucide-react";
@@ -5,6 +6,11 @@ import { bracketChampion } from "@/components/tournaments/PublicBracketTree";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { isSeasonLive, formatTournamentDateRange } from "@/lib/utils/leagues";
 import type { Season, TournamentNode } from "@/lib/supabase/types";
+
+export const metadata: Metadata = {
+  title: "Tournaments",
+  description: "Every active knockout tournament and bracket on Fenrix.",
+};
 
 /** Public index of every active knockout tournament — the drawer's "Tournaments" destination. */
 export default async function TournamentsIndexPage() {

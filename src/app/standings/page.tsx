@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
@@ -32,5 +33,17 @@ export default function StandingsRootPage() {
     };
   }, [leagueIds, router]);
 
-  return null;
+  // This page always redirects on mount (to the visitor's followed league, or
+  // basketball as a default) — but that redirect only runs once JS hydrates.
+  // A crawler reading the raw HTML, or a user on a slow connection in the gap
+  // before the redirect fires, needs real content here rather than a blank
+  // page (audit fix: /standings had no <h1>).
+  return (
+    <div className="min-h-screen flex items-center justify-center">
+      <h1 className="sr-only">Standings | Fenrix Sports</h1>
+      <Link href="/standings/basketball" className="text-sm text-zinc-400 hover:text-fenrix-volt">
+        View standings
+      </Link>
+    </div>
+  );
 }
