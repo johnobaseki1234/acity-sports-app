@@ -4,7 +4,6 @@ import { useState, useEffect, useMemo } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Users, Save, ShieldAlert, CheckCircle, Lock, Send } from "lucide-react";
 import { RemoteImage } from "@/components/ui/RemoteImage";
-import { fetchSuspendedPlayerIds } from "@/lib/discipline/suspensions";
 
 type Player = {
   id: string;
@@ -31,8 +30,6 @@ type Props = {
   squadSize?: number | null;
   /** Match kick-off — basketball lineups hard-lock 15 minutes before this. */
   scheduledAt?: string | null;
-  /** Season this match belongs to — scopes the card-accumulation suspension check. */
-  seasonId?: string | null;
 };
 
 /** Basketball starting five is immutable inside this window before kick-off. */
@@ -92,7 +89,7 @@ function isLineupEligible(p: Player): boolean {
   return p.is_active !== false && p.status !== "alumni" && p.status !== "retired";
 }
 
-export default function LineupBuilder({ teamId, matchId, sportSlug, squadSize, scheduledAt, seasonId }: Props) {
+export default function LineupBuilder({ teamId, matchId, sportSlug, squadSize, scheduledAt }: Props) {
   const supabase = createClient();
 
   const slots = useMemo<PositionSlot[]>(() => {
@@ -102,7 +99,6 @@ export default function LineupBuilder({ teamId, matchId, sportSlug, squadSize, s
   }, [sportSlug, squadSize]);
 
   const [roster, setRoster] = useState<Player[]>([]);
-  const [suspendedPlayers, setSuspendedPlayers] = useState<Player[]>([]);
   const [lineup, setLineup] = useState<Record<string, string>>({}); // Maps slot.id -> player.id
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -131,10 +127,7 @@ export default function LineupBuilder({ teamId, matchId, sportSlug, squadSize, s
         .eq("team_id", teamId)
         .order("jersey_number");
 
-      const eligible = (players as Player[] | null)?.filter(isLineupEligible) ?? [];
-      const suspendedIds = await fetchSuspendedPlayerIds(supabase, seasonId);
-      setRoster(eligible.filter((p) => !suspendedIds.has(p.id)));
-      setSuspendedPlayers(eligible.filter((p) => suspendedIds.has(p.id)));
+      if (players) setRoster((players as Player[]).filter(isLineupEligible));
 
       // 2. Fetch existing saved lineup for this match context
       const { data: savedLineup } = await supabase
@@ -153,7 +146,7 @@ export default function LineupBuilder({ teamId, matchId, sportSlug, squadSize, s
       }
     }
     loadLineupData();
-  }, [teamId, matchId, seasonId, supabase]);
+  }, [teamId, matchId, supabase]);
 
   const handleAssignPlayer = (playerId: string) => {
     if (!selectedSlot || locked) return;
@@ -354,14 +347,6 @@ export default function LineupBuilder({ teamId, matchId, sportSlug, squadSize, s
               : "Click an open position circle to assign a player. Alumni are excluded automatically."}
           </p>
         </div>
-
-        {suspendedPlayers.length > 0 && (
-          <div className="mb-3 p-2.5 rounded-xl text-[11px] font-semibold border bg-fenrix-crimson/10 border-fenrix-crimson/20 text-fenrix-crimson">
-            <ShieldAlert className="h-3.5 w-3.5 inline mr-1.5 -mt-0.5" />
-            Suspended (card accumulation), unavailable this match:{" "}
-            {suspendedPlayers.map((p) => `#${p.jersey_number} ${p.name}`).join(", ")}
-          </div>
-        )}
 
         <div className="flex-1 overflow-y-auto space-y-1 pr-1 max-h-[450px]">
           {roster.map((player) => {

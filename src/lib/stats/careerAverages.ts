@@ -1,10 +1,9 @@
 import { createClient } from "@/lib/supabase/client";
 import { calculatePPG, calculateRPG, calculateAPG, calculateFGPercent } from "@/lib/stats/basketball";
+import { calculateGPG, calculateAPG as calculateFootballAPG, calculateSPG } from "@/lib/stats/football";
 
 export type CareerAverages = {
   gamesPlayed: number;
-  /** Panel heading — per-game for basketball, season totals for football. */
-  title: string;
   lines: { label: string; value: number }[];
 };
 
@@ -37,7 +36,6 @@ export function computeCareerAverages(
       (totals.free_throws_made ?? 0);
     return {
       gamesPlayed: games,
-      title: "Season Averages",
       lines: [
         { label: "PPG", value: calculatePPG(totalPoints, games) },
         { label: "RPG", value: calculateRPG(totals.rebounds ?? 0, games) },
@@ -48,15 +46,12 @@ export function computeCareerAverages(
     };
   }
 
-  // Football is a low-event sport — per-game averages (a basketball
-  // convention) read oddly here, so we surface raw season totals instead.
   return {
     gamesPlayed: games,
-    title: "Season Totals",
     lines: [
-      { label: "Goals", value: totals.goals ?? 0 },
-      { label: "Assists", value: totals.assists ?? 0 },
-      { label: "Saves", value: totals.saves ?? 0 },
+      { label: "GPG", value: calculateGPG(totals.goals ?? 0, games) },
+      { label: "APG", value: calculateFootballAPG(totals.assists ?? 0, games) },
+      { label: "SPG", value: calculateSPG(totals.saves ?? 0, games) },
     ],
   };
 }

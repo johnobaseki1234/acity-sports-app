@@ -177,7 +177,7 @@ export function PlayerDrawer({ player, team, events, sport, lineups = [], match,
               {career && (
                 <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5 mb-4">
                   <p className="text-[9px] font-black uppercase tracking-widest text-zinc-500 mb-1.5">
-                    {career.title} · {career.gamesPlayed} GP
+                    Season Averages · {career.gamesPlayed} GP
                   </p>
                   <div className="flex items-center justify-between">
                     {career.lines.map((l) => (
@@ -253,7 +253,7 @@ function MatchRatingPanel({ line }: { line: FootballPlayerLine }) {
 
   return (
     <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-3 py-2.5 mb-4">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex items-start justify-between gap-3 mb-2">
         <div>
           <p className="text-[9px] font-black uppercase tracking-widest text-zinc-500">
             Match Rating
@@ -270,6 +270,42 @@ function MatchRatingPanel({ line }: { line: FootballPlayerLine }) {
           {rating.rating.toFixed(1)}
         </div>
       </div>
+
+      <div className="space-y-0.5 border-t border-white/10 pt-2">
+        <Contribution label="Baseline" value={6} muted />
+        {rating.contributions.map((c) => (
+          <Contribution key={c.label} label={c.label} value={c.delta} />
+        ))}
+        {rating.confidence < 1 && (
+          <p className="pt-1 text-[10px] text-zinc-500">
+            Scaled to {Math.round(rating.confidence * 100)}% — limited minutes played.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Contribution({
+  label,
+  value,
+  muted,
+}: {
+  label: string;
+  value: number;
+  muted?: boolean;
+}) {
+  const sign = value > 0 ? "+" : "";
+  return (
+    <div className="flex items-baseline justify-between gap-3 text-xs">
+      <span className={muted ? "text-zinc-500" : "text-zinc-300"}>{label}</span>
+      <span
+        className={`tabular-nums font-bold ${
+          muted ? "text-zinc-500" : value > 0 ? "text-fenrix-volt" : "text-fenrix-crimson"
+        }`}
+      >
+        {muted ? value.toFixed(1) : `${sign}${value.toFixed(1)}`}
+      </span>
     </div>
   );
 }

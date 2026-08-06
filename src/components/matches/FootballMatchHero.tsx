@@ -8,7 +8,6 @@ import { RemoteImage } from "@/components/ui/RemoteImage";
 import type { Match, MatchEvent, Player, Team } from "@/lib/supabase/types";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import { buildKeyIncidents, wentToExtraTime, type KeyIncident } from "@/lib/football/keyIncidents";
-import { footballPeriodLengthMinutes } from "@/lib/utils/matchClock";
 import { buildShootout } from "@/lib/football/matchPhases";
 import { matchCompetitionName } from "@/lib/competitions/labels";
 
@@ -46,9 +45,8 @@ export function FootballMatchHero({
         roster,
         homeTeamId: match.home_team_id,
         awayTeamId: match.away_team_id,
-        periodLengthMinutes: footballPeriodLengthMinutes(match),
       }),
-    [events, roster, match.home_team_id, match.away_team_id, match]
+    [events, roster, match.home_team_id, match.away_team_id]
   );
 
   const shootout = useMemo(
@@ -277,26 +275,10 @@ function StatusBadge({
   );
 }
 
-/** Goals (any flavour) lead the strip, cards follow — the way Google's match
- *  summary blocks incidents by type rather than interleaving them by minute. */
-function incidentCategory(kind: KeyIncident["kind"]): number {
-  switch (kind) {
-    case "goal":
-    case "own_goal":
-    case "penalty_scored":
-    case "penalty_miss":
-      return 0;
-    default:
-      return 1; // yellow / red cards
-  }
-}
-
 function buildTeamSummary(incidents: KeyIncident[], side: "home" | "away"): SummaryItem[] {
   return incidents
     .filter((incident) => incident.side === side)
     .filter((incident) => incident.kind !== "substitution")
-    .slice()
-    .sort((a, b) => incidentCategory(a.kind) - incidentCategory(b.kind))
     .map((incident) => ({
       id: incident.id,
       kind: incident.kind,

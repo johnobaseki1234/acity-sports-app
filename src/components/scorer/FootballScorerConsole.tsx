@@ -160,7 +160,6 @@ export function FootballScorerConsole(props: ScorerProps) {
                   running={e.match.clock_running}
                   period={e.match.current_period ?? 1}
                   sportSlug={e.sport.slug}
-                  periodLengthMinutes={e.periodLengthMinutes}
                 />
               </div>
             )}
@@ -218,31 +217,6 @@ export function FootballScorerConsole(props: ScorerProps) {
             </button>
           )}
         </div>
-        )}
-
-        {/* Regulation half length — set before kick-off so every auto-stamped
-            minute counts in the right units (30' halves, 40' schools games). */}
-        {e.showControls && (e.match.status === "scheduled" || e.match.status === "live") && (
-          <div className="flex flex-wrap items-center justify-center gap-2 mt-3">
-            <span className="fx-meta">Half length</span>
-            <div className="flex flex-wrap gap-1">
-              {[20, 25, 30, 35, 40, 45].map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => e.setPeriodLength(m)}
-                  disabled={e.saving}
-                  className={`fx-badge px-2.5 py-1 tabular-nums transition disabled:opacity-50 ${
-                    e.periodLengthMinutes === m
-                      ? "bg-fenrix-volt text-black"
-                      : "bg-white/[0.06] border border-[color:var(--fenrix-line-soft)] text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  {m}&apos;
-                </button>
-              ))}
-            </div>
-          </div>
         )}
         {/* Leg 1 of a two-legged tie is never decided on the night — a level
             (or losing) scoreline just carries into leg 2 on aggregate, so no
