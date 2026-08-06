@@ -42,8 +42,14 @@ export function ContentForm({ content }: { content?: SiteContent }) {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    setSaving(true);
     setError("");
+
+    if (form.image_url && !form.image_url.includes("res.cloudinary.com")) {
+      setError("Image must be uploaded through the picker above — pasted or external URLs aren't accepted.");
+      return;
+    }
+
+    setSaving(true);
     const supabase = createClient();
 
     const payload = {

@@ -7,6 +7,7 @@ import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { NEWS_PAGE_SIZE, NEWS_TYPES } from "@/lib/utils/content";
 import { RemoteImage } from "@/components/ui/RemoteImage";
+import { cloudinaryUrl } from "@/lib/cloudinary/image";
 import { linkifyEntities, type EntityLink } from "@/lib/utils/entityLinks";
 import type { ContentType, SiteContent } from "@/lib/supabase/types";
 
@@ -111,8 +112,17 @@ function FlyerImage({ src, FallbackIcon }: { src: string | null; FallbackIcon: L
       </div>
     );
   }
+  // Flyer cards render edge-to-edge at up to ~640px wide — transform to that
+  // width (Cloudinary sources only; RemoteImage passes non-Cloudinary URLs
+  // through untouched) so the browser isn't downloading a full-res upload.
   return (
-    <RemoteImage src={src} alt="" onError={() => setFailed(true)} className="object-cover" sizes="100vw" />
+    <RemoteImage
+      src={cloudinaryUrl(src, { width: 640, crop: "fill" })}
+      alt=""
+      onError={() => setFailed(true)}
+      className="object-cover"
+      sizes="100vw"
+    />
   );
 }
 

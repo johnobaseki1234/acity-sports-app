@@ -1,4 +1,6 @@
+import { unstable_cache } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createPublicClient } from "@/lib/supabase/public";
 import type { ContentType, SiteContent } from "@/lib/supabase/types";
 
 /** Live rows for a content slot, highest priority first — RLS already filters to active + published + unexpired. */
@@ -49,3 +51,15 @@ export async function getNewsFeed(
     .range(from, to);
   return (data ?? []) as SiteContent[];
 }
+
+/**
+ * Home's first news page, cached 60s on the cookieless public client — Home
+ * itself stays cookie-bound (live board data), so this is the one query on
+ * that route that gets Next's data-cache treatment instead of a cold read
+ * per hit (audit fix 16).
+ */
+export const getCachedHomeNewsFeed = unstable_cache(
+  () => getNewsFeed(createPublicClient()),
+  ["home-news-feed"],
+  { revalidate: 60 }
+);

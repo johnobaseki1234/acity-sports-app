@@ -6,7 +6,7 @@ import { OnboardingCheck } from "@/components/home/OnboardingCheck";
 import { CountdownBar } from "@/components/home/CountdownBar";
 import { TournamentFlyer } from "@/components/home/TournamentFlyer";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { getNewsFeed } from "@/lib/utils/content";
+import { getCachedHomeNewsFeed } from "@/lib/utils/content";
 import { getTodayBoard } from "@/lib/utils/todayBoard";
 import type { Season, SiteSettings } from "@/lib/supabase/types";
 import { CalendarX, Radio, CalendarDays, ArrowRight } from "lucide-react";
@@ -46,7 +46,7 @@ export default async function HomePage() {
   const supabase = await createClient();
   const [board, news, { data: settingsRaw }] = await Promise.all([
     getTodayBoard(supabase),
-    getNewsFeed(supabase),
+    getCachedHomeNewsFeed(),
     supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
   ]);
   const { matches, liveCount, todayCount } = board;
@@ -98,6 +98,7 @@ export default async function HomePage() {
 
   return (
     <div className="space-y-6">
+      <h1 className="sr-only">Fenrix Sports — live collegiate scores, fixtures and standings</h1>
       <OnboardingCheck />
 
       {/* Marquee event countdown — admin-toggled */}
