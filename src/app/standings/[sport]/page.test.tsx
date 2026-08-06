@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, within } from "@testing-library/react";
-import { BasketballStandingsTable, formatWinPct } from "./page";
+import { BasketballStandingsTable, formatWinPct } from "@/components/standings/BasketballStandingsTable";
 import { enrichBasketballStandings } from "@/lib/utils/basketballStandings";
 import type { Match, Standing, Team } from "@/lib/supabase/types";
 
