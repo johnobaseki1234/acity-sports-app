@@ -235,11 +235,28 @@ function finishedMatches(rawEvents: RawEvent[]): NonNullable<RawEvent["match"]>[
 
 type FootballDerived = {
   ratingSummary: RatingSummary | null;
-  involvement: { minutes: number; starts: number; subApps: number };
+  involvement: {
+    minutes: number;
+    starts: number;
+    subApps: number;
+    // Summed over the SAME bounded match window as `minutes` (not the
+    // player_stats view's career totals), so per-90 rates below divide two
+    // numbers drawn from the same sample instead of career goals over a
+    // 15-match minute count.
+    goals: number;
+    assists: number;
+    shots: number;
+  };
   extras: Record<string, MatchExtra>;
   /** The finished matches the ratings were computed over. */
   matches: NonNullable<RawEvent["match"]>[];
 };
+
+/** `(stat / minutes) * 90`, or null when there are no minutes to divide by. */
+function per90(total: number, minutes: number): number | null {
+  if (minutes <= 0) return null;
+  return Math.round((total / minutes) * 90 * 10) / 10;
+}
 
 /**
  * Football match ratings for the profile, computed by the SAME engine the box
@@ -293,6 +310,9 @@ async function deriveFootballRatings(
   let minutes = 0;
   let starts = 0;
   let subApps = 0;
+  let goals = 0;
+  let assists = 0;
+  let shots = 0;
 
   for (const m of matches) {
     const line = buildFootballPlayerLine({
@@ -307,6 +327,9 @@ async function deriveFootballRatings(
     minutes += line.involvement.minutesPlayed;
     if (line.involvement.wasSubbedOn) subApps += 1;
     else starts += 1;
+    goals += line.stats.score;
+    assists += line.stats.assists;
+    shots += line.stats.shots;
 
     extras[m.id] = {
       rating: line.rating.rating,
@@ -326,7 +349,7 @@ async function deriveFootballRatings(
             rated: ratings.length,
           }
         : null,
-    involvement: { minutes, starts, subApps },
+    involvement: { minutes, starts, subApps, goals, assists, shots },
     extras,
     matches,
   };
@@ -532,11 +555,21 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
         // a scorer who logged goals without submitting an XI would otherwise
         // put "Minutes 0" next to a real appearance count.
         if (derived.involvement.starts + derived.involvement.subApps > 0) {
+          const { minutes, goals, assists, shots } = derived.involvement;
+          const goalsPer90 = per90(goals, minutes);
+          const assistsPer90 = per90(assists, minutes);
+          const shotsPer90 = per90(shots, minutes);
           stats = [
             ...stats,
-            { label: "Minutes", value: derived.involvement.minutes },
+            { label: "Minutes", value: minutes },
             { label: "Starts", value: derived.involvement.starts },
             { label: "Sub Apps", value: derived.involvement.subApps },
+            // Per-90 rates over the same recent-match window as Minutes above —
+            // player_stats carries no real minutes_played (always 0), so a
+            // career-total-goals ÷ career-minutes rate isn't available.
+            ...(goalsPer90 != null ? [{ label: "Goals/90", value: goalsPer90 }] : []),
+            ...(assistsPer90 != null ? [{ label: "Assists/90", value: assistsPer90 }] : []),
+            ...(shotsPer90 != null ? [{ label: "Shots/90", value: shotsPer90 }] : []),
           ];
         }
       }
