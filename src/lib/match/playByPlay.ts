@@ -22,7 +22,11 @@ export type PlayByPlayRow = { event: MatchEvent; runningScore: { home: number; a
  *  Goals, cards, substitutions and saves stay: those ARE the story of a match.
  *  `offside` stays too — it is a visible, narrated moment of the game (a
  *  chance wiped out), not a background counter, and it feeds no stat table at
- *  all, so the feed is the only place it exists. */
+ *  all, so the feed is the only place it exists.
+ *
+ *  Individual shootout kicks (`shootout_goal`/`shootout_miss`) are hidden too —
+ *  the "4-2 PENS" scoreline in the hero already tells that story; a feed row
+ *  per kick just floods the timeline. */
 export const FEED_HIDDEN_TYPES = new Set([
   "corner",
   "free_kick",
@@ -35,6 +39,8 @@ export const FEED_HIDDEN_TYPES = new Set([
   "shot_on_target",
   "shot_missed",
   "shot_blocked",
+  "shootout_goal",
+  "shootout_miss",
 ]);
 
 /** True when this event type is narrated in the public play-by-play. */
