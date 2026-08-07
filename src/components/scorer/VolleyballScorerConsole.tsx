@@ -6,6 +6,7 @@ import {
   ChevronLeft, Undo2, Redo2, Square, Play, X, AlertTriangle, Users, ClipboardList,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { enqueue, getQueue, dequeue } from "@/lib/scorer/offlineQueue";
 import { reconcileMatchEvents } from "@/lib/stats/reconciliation";
 import { notifyMatchStarted, notifyMatchEnded, generateRecapCard } from "@/lib/notifications/client";
 import type { Match, Player, Sport, EventTypeConfig, MatchEvent } from "@/lib/supabase/types";
@@ -33,6 +34,28 @@ type Props = {
 type Selected = { side: Side; player: Player } | null;
 
 const getPointTo = (ev: MatchEvent): Side | undefined => (ev.details as { point_to?: Side } | null)?.point_to;
+
+/** Set/match-closing events — a queued point replayed after its set already
+ *  ended (audit H10) would resurrect a rally into a finished set. */
+const PERIOD_CLOSE_TYPES = new Set(["set_end", "match_end"]);
+
+/** Mirrors useScorerEngine's offline detection so both consoles behave
+ *  identically on a dropped connection (audit H10: volleyball never wired
+ *  into the same offline queue football/basketball use). */
+function useOnlineStatus() {
+  const [isOnline, setIsOnline] = useState(typeof navigator !== "undefined" ? navigator.onLine : true);
+  useEffect(() => {
+    const online = () => setIsOnline(true);
+    const offline = () => setIsOnline(false);
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
+    return () => {
+      window.removeEventListener("online", online);
+      window.removeEventListener("offline", offline);
+    };
+  }, []);
+  return isOnline;
+}
 
 // Quick-event skills shown in the right panel (act on the selected player).
 // Team-level events (generic point, timeout, sub, challenge) live in the centre.
@@ -142,6 +165,8 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
   const [showTimeout, setShowTimeout] = useState<Side | null>(null);
   const [showSub, setShowSub] = useState<Side | null>(null);
   const [editing, setEditing] = useState<MatchEvent | null>(null);
+  const isOnline = useOnlineStatus();
+  const [queueSize, setQueueSize] = useState(0);
 
   const currentSet = match.current_period ?? 1;
   const eventTypes = (sport.event_types as EventTypeConfig[]) ?? [];
@@ -259,10 +284,23 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
     };
     setEvents((prev) => [optimistic, ...prev]);
 
-    const { data: inserted, error } = await insertMatchEvent({
+    const payload = {
       match_id: match.id, event_type: eventType, team_id: teamId(side), player_id: player?.id ?? null,
-      period: currentSet, details: Object.keys(details).length ? details : null,
-    });
+      assist_player_id: null, period: currentSet, match_minute: null,
+      details: Object.keys(details).length ? details : null,
+    };
+
+    // A dead spot mid-rally shouldn't lose the point — queue it in IndexedDB
+    // and replay on reconnect, same as football/basketball (audit H10).
+    if (!isOnline) {
+      await enqueue({ tempId, matchId: match.id, payload, scoreEffect: null, createdAt: new Date().toISOString() });
+      setQueueSize((n) => n + 1);
+      flashToast("info", "Offline — event queued, will sync on reconnect.");
+      setSaving(false);
+      return;
+    }
+
+    const { data: inserted, error } = await insertMatchEvent(payload);
 
     if (error || !inserted) {
       setEvents((prev) => prev.filter((e) => e.id !== tempId));
@@ -275,7 +313,47 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
       return without.some((e) => e.id === inserted.id) ? without : [inserted as MatchEvent, ...without];
     });
     setSaving(false);
-  }, [match, currentSet, insertMatchEvent, flashToast]);
+  }, [match, currentSet, insertMatchEvent, flashToast, isOnline]);
+
+  // Load queue count on mount (stale offline events from a previous session).
+  useEffect(() => {
+    getQueue(match.id).then((events) => setQueueSize(events.length));
+  }, [match.id]);
+
+  const flushQueue = useCallback(async () => {
+    const queued = await getQueue(match.id);
+    if (queued.length === 0) return;
+
+    const { data: closers } = await supabase
+      .from("match_events")
+      .select("period, event_type")
+      .eq("match_id", match.id)
+      .in("event_type", [...PERIOD_CLOSE_TYPES]);
+    const closedPeriods = new Set((closers ?? []).map((c) => c.period as number).filter((p) => p != null));
+
+    for (const ev of queued) {
+      if (closedPeriods.has(ev.payload.period)) {
+        setEvents((prev) => prev.filter((e) => e.id !== ev.tempId));
+        await dequeue(ev.id!);
+        setQueueSize((n) => Math.max(0, n - 1));
+        flashToast("error", "A queued event was dropped — its set had already ended before reconnect.");
+        continue;
+      }
+      const { data: inserted, error } = await insertMatchEvent(ev.payload);
+      if (error || !inserted) break; // stop on first failure; retry next reconnect
+      setEvents((prev) => {
+        const without = prev.filter((e) => e.id !== ev.tempId);
+        return without.some((e) => e.id === (inserted as MatchEvent).id) ? without : [inserted as MatchEvent, ...without];
+      });
+      await dequeue(ev.id!);
+      setQueueSize((n) => Math.max(0, n - 1));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match.id, supabase, insertMatchEvent, flashToast]);
+
+  useEffect(() => {
+    if (isOnline) flushQueue();
+  }, [isOnline, flushQueue]);
 
   // A rally resolved via a skill/error tied to the selected player. Every
   // right-panel action attributes to the selected player, so a selection is
@@ -399,7 +477,14 @@ export function VolleyballScorerConsole({ match: initialMatch, sport, homePlayer
           <ChevronLeft className="h-4 w-4" /> Back
         </button>
         <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">🏐 Volleyball · {match.season?.name}</span>
-        <span className="text-xs text-zinc-500">{isRoleScoped ? `${role.toUpperCase()} SCORER` : match.venue}</span>
+        <div className="flex items-center gap-2">
+          {!isOnline && (
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-full px-2 py-0.5">
+              Offline{queueSize > 0 ? ` · ${queueSize} queued` : ""}
+            </span>
+          )}
+          <span className="text-xs text-zinc-500">{isRoleScoped ? `${role.toUpperCase()} SCORER` : match.venue}</span>
+        </div>
       </header>
 
       {toast && (

@@ -5,6 +5,7 @@ import {
   seriesView,
   seriesStatusLabel,
   bestOfLabel,
+  dbWinnerSide,
   type SeriesView,
 } from "@/lib/basketball/playoffSeries";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
@@ -93,6 +94,7 @@ export function SeriesCard({ series }: { series: PlayoffSeries }) {
     teamBWins: series.team_b_wins,
     teamAKnown: !!series.team_a_id,
     teamBKnown: !!series.team_b_id,
+    dbWinner: dbWinnerSide(series),
   });
 
   const aName = teamA?.name ?? "TBD";

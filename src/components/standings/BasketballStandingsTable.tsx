@@ -2,6 +2,7 @@ import Link from "next/link";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import type { Team } from "@/lib/supabase/types";
 import type { BasketballRow } from "@/lib/utils/basketballStandings";
+import { DEFAULT_ZONES, isZoneBoundary, zoneAt, type QualificationZone } from "@/lib/standings/qualification";
 
 /** Basketball convention: "1.000" for undefeated, otherwise a leading-dot triplet like ".600". */
 export function formatWinPct(winPct: number): string {
@@ -51,9 +52,12 @@ export function TeamCell({ team, emphasis }: { team?: Team; emphasis?: boolean }
 export function BasketballStandingsTable({
   rows,
   leagueName,
+  zones = DEFAULT_ZONES,
 }: {
   rows: BasketballRow[];
   leagueName?: string;
+  /** Season-configurable playoff cutoff (standings_config.qualification_zones) — defaults to top-4. */
+  zones?: QualificationZone[];
 }) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl">
@@ -80,7 +84,8 @@ export function BasketballStandingsTable({
         <tbody className="text-zinc-300">
           {rows.map((row, index) => {
             const isLeader = index === 0;
-            const isCutoff = index === 3 && rows.length > 4;
+            const isCutoff = isZoneBoundary(zones, index, rows.length);
+            const zone = zoneAt(zones, index);
             return (
               <tr
                 key={row.team_id}
@@ -93,8 +98,10 @@ export function BasketballStandingsTable({
                     className={`grid place-items-center w-5 h-5 rounded text-[10px] font-black tabular-nums ${
                       isLeader
                         ? "bg-fenrix-volt text-black shadow-sm shadow-fenrix-volt/40"
-                        : index < 4
+                        : zone?.tone === "qualify"
                         ? "text-fenrix-volt border border-fenrix-volt/30"
+                        : zone?.tone === "playoff"
+                        ? "text-sky-400 border border-sky-400/30"
                         : "text-zinc-500"
                     }`}
                   >

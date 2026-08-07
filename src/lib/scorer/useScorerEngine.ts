@@ -9,7 +9,7 @@ import { computeShootoutState, type ShootoutKick, type ShootoutSide } from "@/li
 import { FOOTBALL_SHOOTOUT_PERIOD, FOOTBALL_EXTRA_TIME_PERIODS } from "@/lib/football/matchPhases";
 import type { Match, Player, Sport, EventTypeConfig, MatchEvent } from "@/lib/supabase/types";
 import { computePeriodScores } from "@/lib/utils/periodScores";
-import { currentFootballMinute } from "@/lib/utils/matchClock";
+import { currentFootballMinute, footballPeriodLengthMinutes } from "@/lib/utils/matchClock";
 import { notifyMatchStarted, notifyMatchEnded, notifyKeyMoment, generateRecapCard, advanceCompetitions as postCompetitionSync } from "@/lib/notifications/client";
 
 const GOAL_EVENT_TYPES = new Set(["goal", "penalty_scored"]);
@@ -668,6 +668,18 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     setSaving(false);
   }
 
+  /**
+   * Sets how long one regulation period runs for THIS match. Merged into the
+   * existing `details` JSONB so the live clock and every auto-stamped minute
+   * count in the right units (30-minute halves, 40-minute schools games, …).
+   */
+  async function setPeriodLength(minutes: number) {
+    if (!Number.isFinite(minutes) || minutes <= 0) return;
+    setSaving(true);
+    await commitControl({ period_length_minutes: minutes });
+    setSaving(false);
+  }
+
   // Safely compute modern period data structures
   const periodScores =
     (sport.slug === "basketball" || sport.slug === "volleyball") && events.length > 0
@@ -993,6 +1005,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       match_minute: currentFootballMinute({
         periodStartedAt: match.period_start_time ?? match.started_at,
         currentPeriod: period,
+        periodLengthMinutes: footballPeriodLengthMinutes(match),
       }),
       details,
       created_at: new Date().toISOString(),
@@ -1035,6 +1048,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
           match_minute: currentFootballMinute({
             periodStartedAt: match.period_start_time ?? match.started_at,
             currentPeriod: period,
+            periodLengthMinutes: footballPeriodLengthMinutes(match),
           }),
           details,
         },
@@ -1080,6 +1094,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       match_minute: currentFootballMinute({
         periodStartedAt: match.period_start_time ?? match.started_at,
         currentPeriod: period,
+        periodLengthMinutes: footballPeriodLengthMinutes(match),
       }),
       details,
     });
@@ -1536,6 +1551,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     periodScores, currentPeriodScore, periodLabel, nextPeriodLabel,
     // Control actions
     startMatch, endPeriod, startNextPeriod, undoLast,
+    setPeriodLength, periodLengthMinutes: footballPeriodLengthMinutes(match),
     // Event grids
     scoreEventTypes, microEventTypes, otherEventTypes, orderedEvents,
     handleEventButton, logEvent,

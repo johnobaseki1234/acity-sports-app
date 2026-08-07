@@ -16,6 +16,16 @@ export function isBestOf(n: number): n is BestOf {
   return (BEST_OF_OPTIONS as readonly number[]).includes(n);
 }
 
+/** Maps a series row's `winner_team_id` to "a"/"b" for `seriesView`'s `dbWinner`. */
+export function dbWinnerSide(
+  series: { winner_team_id?: string | null; team_a_id?: string | null; team_b_id?: string | null }
+): "a" | "b" | null {
+  if (!series.winner_team_id) return null;
+  if (series.winner_team_id === series.team_a_id) return "a";
+  if (series.winner_team_id === series.team_b_id) return "b";
+  return null;
+}
+
 /** Best of 1 → 1, 3 → 2, 5 → 3, 7 → 4. */
 export function requiredWins(bestOf: number): number {
   return Math.ceil(bestOf / 2);
@@ -50,12 +60,24 @@ export function seriesView(input: {
   teamBWins: number;
   teamAKnown: boolean;
   teamBKnown: boolean;
+  /**
+   * Authoritative winner from the DB (`playoff_series.winner_team_id`,
+   * mapped to "a"/"b"), when the caller has it. The DB's
+   * `recompute_playoff_series()` also completes a series when one side is
+   * mathematically uncatchable on points (ACWPL, phase-bz) — a football
+   * series can draw its way through every game and never reach
+   * `requiredWins`, so win-count alone can under-report completion. When
+   * omitted, falls back to the pure win-count check below (basketball,
+   * which never draws, always agrees with the DB either way).
+   */
+  dbWinner?: "a" | "b" | null;
 }): SeriesView {
-  const { bestOf, teamAWins, teamBWins, teamAKnown, teamBKnown } = input;
+  const { bestOf, teamAWins, teamBWins, teamAKnown, teamBKnown, dbWinner } = input;
   const required = requiredWins(bestOf);
 
-  const winner: "a" | "b" | null =
+  const winnerFromWins: "a" | "b" | null =
     teamAWins >= required ? "a" : teamBWins >= required ? "b" : null;
+  const winner: "a" | "b" | null = dbWinner !== undefined ? dbWinner : winnerFromWins;
   const complete = winner !== null;
   const leader: "a" | "b" | null =
     teamAWins > teamBWins ? "a" : teamBWins > teamAWins ? "b" : null;

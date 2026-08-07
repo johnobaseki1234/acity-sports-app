@@ -130,11 +130,14 @@ export function LiveClock({
   running,
   period,
   sportSlug,
+  periodLengthMinutes = 45,
 }: {
   startedAt: string | null;
   running: boolean;
   period: number;
   sportSlug: string;
+  /** Football half length — carries the right base into the second half. */
+  periodLengthMinutes?: number;
 }) {
   const [mounted, setMounted] = useState(false);
   const [, setTick] = useState(0);
@@ -150,7 +153,7 @@ export function LiveClock({
   if (!mounted || !startedAt) return null;
 
   const elapsedMs = Math.max(0, Date.now() - new Date(startedAt).getTime());
-  const baseMs = sportSlug === "football" ? Math.max(0, period - 1) * 45 * 60 * 1000 : 0;
+  const baseMs = sportSlug === "football" ? Math.max(0, period - 1) * periodLengthMinutes * 60 * 1000 : 0;
   const totalMs = baseMs + elapsedMs;
   const mins = Math.floor(totalMs / 60000);
   const secs = Math.floor((totalMs % 60000) / 1000);

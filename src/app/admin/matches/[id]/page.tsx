@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import { ClipboardList, ExternalLink, Radio, Image as ImageIcon } from "lucide-react";
 import LineupBuilder from "@/components/matches/LineupBuilder";
+import ReopenMatchButton from "@/components/admin/ReopenMatchButton";
+import ForfeitMatchButton from "@/components/admin/ForfeitMatchButton";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import type { Match, Sport, Team } from "@/lib/supabase/types";
@@ -58,6 +60,14 @@ export default async function AdminMatchPage({ params }: PageProps) {
                 <Radio className="h-4 w-4" /> Scorer Console
               </Link>
             )}
+            {typedMatch.status === "finished" && <ReopenMatchButton matchId={typedMatch.id} />}
+            {["cancelled", "postponed"].includes(typedMatch.status) && (
+              <ForfeitMatchButton
+                matchId={typedMatch.id}
+                homeName={homeTeam?.short_name ?? homeTeam?.name ?? "Home"}
+                awayName={awayTeam?.short_name ?? awayTeam?.name ?? "Away"}
+              />
+            )}
             <Link href={`/admin/matches/${typedMatch.id}/photos`} className="btn-ghost gap-2 text-sm">
               <ImageIcon className="h-4 w-4" /> Photos
             </Link>
@@ -89,6 +99,7 @@ export default async function AdminMatchPage({ params }: PageProps) {
                   sportSlug={sport.slug as "football" | "basketball"}
                   squadSize={typedMatch.season?.squad_size ?? null}
                   scheduledAt={typedMatch.scheduled_at}
+                  seasonId={typedMatch.season?.id ?? null}
                 />
               </section>
             ) : null

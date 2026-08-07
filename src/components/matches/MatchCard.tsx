@@ -54,6 +54,8 @@ export function MatchCard({ match }: Props) {
           <SportIcon slug={match.season?.sport?.slug} className="h-4 w-4 shrink-0" />
           {match.match_type === "friendly" ? (
             <FriendlyBadge />
+          ) : match.is_forfeit ? (
+            <FriendlyBadge label="Forfeit" />
           ) : (
             <>
               <span className="truncate">{matchCompetitionName(match)}</span>

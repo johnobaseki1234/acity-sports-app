@@ -230,6 +230,7 @@ export default async function StandingsPage({
           <BasketballStandingsTable
             rows={enrichBasketballStandings(table, leagueMatches)}
             leagueName={season?.name}
+            zones={zones}
           />
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl">

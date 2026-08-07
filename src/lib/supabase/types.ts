@@ -167,6 +167,10 @@ export type Match = {
   away_score: number;
   home_sets: number[] | null;
   away_sets: number[] | null;
+  /** Football regulation half length in minutes (phase-bx). Officials set it
+   *  per match — 30' women's halves, 40' schools games — so the live clock and
+   *  auto-stamped minutes count correctly. NULL = the 45-minute standard. */
+  period_length_minutes?: number | null;
   /** Penalty shootout tally (phase-bw). Derived by the score trigger from
    *  shootout_goal events — never written by the client. NULL when no
    *  shootout was taken; the match score itself stays at the drawn result. */
@@ -194,6 +198,10 @@ export type Match = {
   /** Auto-generated WhatsApp/Instagram-ready recap graphic — a pure Cloudinary
    *  URL transform saved once the match finishes (phase-bq, audit Fix 21). */
   recap_card_url?: string | null;
+  /** True when this finished match's result was awarded by forfeit/walkover
+   *  rather than played (phase-cb, audit H4). */
+  is_forfeit?: boolean;
+  forfeit_reason?: string | null;
   home_team?: Team;
   away_team?: Team;
   season?: Season & { sport?: Sport };

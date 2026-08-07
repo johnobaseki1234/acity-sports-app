@@ -11,6 +11,7 @@ import {
   seriesStatusLabel,
   bestOfLabel,
   canScheduleNextGame,
+  dbWinnerSide,
 } from "@/lib/basketball/playoffSeries";
 import type { Match, PlayoffSeries } from "@/lib/supabase/types";
 
@@ -86,6 +87,7 @@ function AdminSeriesCard({ series }: { series: PlayoffSeries }) {
     teamBWins: series.team_b_wins,
     teamAKnown: !!series.team_a_id,
     teamBKnown: !!series.team_b_id,
+    dbWinner: dbWinnerSide(series),
   });
 
   const aName = series.team_a?.name ?? "TBD";

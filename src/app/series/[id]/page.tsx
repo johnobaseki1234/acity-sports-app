@@ -11,6 +11,7 @@ import {
   seriesView,
   seriesStatusLabel,
   bestOfLabel,
+  dbWinnerSide,
 } from "@/lib/basketball/playoffSeries";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import type { Match, PlayoffSeries } from "@/lib/supabase/types";
@@ -74,6 +75,7 @@ export default async function PlayoffSeriesPage({ params }: PageProps) {
     teamBWins: series.team_b_wins,
     teamAKnown: !!series.team_a_id,
     teamBKnown: !!series.team_b_id,
+    dbWinner: dbWinnerSide(series),
   });
   const statusLabel = seriesStatusLabel(view, aName, bName);
   const aEmphasis = view.leader === "a" || view.winner === "a";

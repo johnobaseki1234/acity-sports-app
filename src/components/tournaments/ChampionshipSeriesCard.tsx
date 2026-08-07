@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Trophy, Radio, CalendarDays } from "lucide-react";
-import { seriesView, bestOfLabel } from "@/lib/basketball/playoffSeries";
+import { seriesView, bestOfLabel, dbWinnerSide } from "@/lib/basketball/playoffSeries";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import type { Match, PlayoffSeries, Team } from "@/lib/supabase/types";
@@ -34,6 +34,7 @@ export function ChampionshipSeriesCard({
     teamBWins: series.team_b_wins,
     teamAKnown: !!series.team_a_id,
     teamBKnown: !!series.team_b_id,
+    dbWinner: dbWinnerSide(series),
   });
 
   const aName = teamA?.name ?? "TBD";
