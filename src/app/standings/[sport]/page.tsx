@@ -14,6 +14,7 @@ import { ChampionshipSeriesCard } from "@/components/tournaments/ChampionshipSer
 import { fetchSeasonSeries, isSingleSeriesSeason } from "@/lib/series/fetchSeries";
 import { zonesFor, zoneAt, isZoneBoundary } from "@/lib/standings/qualification";
 import { matchStage, seasonCupStages } from "@/lib/competitions/labels";
+import { resultForTeam } from "@/lib/utils/matchResult";
 import { Trophy, Swords, ArrowRight } from "lucide-react";
 import type { Match, PlayoffSeries, Season, Sport, Team } from "@/lib/supabase/types";
 
@@ -33,12 +34,7 @@ function computeForm(teamId: string, matches: Match[]): FormResult[] {
         (m.home_team_id === teamId || m.away_team_id === teamId)
     )
     .slice(-5)
-    .map((m) => {
-      const isHome = m.home_team_id === teamId;
-      const us = isHome ? m.home_score : m.away_score;
-      const them = isHome ? m.away_score : m.home_score;
-      return us > them ? "W" : us < them ? "L" : "D";
-    });
+    .map((m) => resultForTeam(m, teamId));
 }
 
 const MATCH_SELECT = `

@@ -4,6 +4,7 @@ import { createPublicClient } from "@/lib/supabase/public";
 import { notFound } from "next/navigation";
 import { LiveMatchView } from "@/components/matches/LiveMatchView";
 import { computeStandings } from "@/lib/utils/standings";
+import { formatMatchScoreline } from "@/lib/utils/matchResult";
 import { roundLabel } from "@/lib/tournaments/bracket";
 import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport, Team } from "@/lib/supabase/types";
 
@@ -11,7 +12,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const { data: match } = await createPublicClient()
     .from("matches")
-    .select("home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name), status, home_score, away_score")
+    .select("home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name), status, home_score, away_score, home_shootout_score, away_shootout_score, home_team_id, away_team_id")
     .eq("id", id)
     .maybeSingle();
   if (!match) return { title: "Match" };
@@ -19,7 +20,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const home = (match.home_team as unknown as { name?: string } | null)?.name ?? "TBD";
   const away = (match.away_team as unknown as { name?: string } | null)?.name ?? "TBD";
   const played = match.status === "finished" && match.home_score !== null && match.away_score !== null;
-  const title = played ? `${home} ${match.home_score}-${match.away_score} ${away}` : `${home} vs ${away}`;
+  const title = played ? `${home} ${formatMatchScoreline(match as unknown as Match)} ${away}` : `${home} vs ${away}`;
   return {
     title,
     description: played
@@ -75,7 +76,7 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
       supabase.from("season_teams").select("team:teams(*)").eq("season_id", match.season_id),
       supabase
         .from("matches")
-        .select("id, season_id, home_team_id, away_team_id, status, home_score, away_score")
+        .select("id, season_id, home_team_id, away_team_id, status, home_score, away_score, home_shootout_score, away_shootout_score")
         .eq("season_id", match.season_id),
     ]);
     const teams = (seasonTeams ?? []).map((row) => row.team).filter(Boolean) as unknown as Team[];

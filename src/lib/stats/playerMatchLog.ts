@@ -10,6 +10,7 @@
  */
 
 import { humanizeEventType } from "@/lib/utils/humanizeEventType";
+import { getMatchOutcome } from "@/lib/utils/matchResult";
 
 export type PlayerMatchEventRow = {
   event_type: string;
@@ -22,6 +23,10 @@ export type PlayerMatchEventRow = {
     away_team_id?: string | null;
     home_score?: number | null;
     away_score?: number | null;
+    home_shootout_score?: number | null;
+    away_shootout_score?: number | null;
+    home_penalty_score?: number | null;
+    away_penalty_score?: number | null;
     home_team?: { short_name?: string | null } | null;
     away_team?: { short_name?: string | null } | null;
   } | null;
@@ -35,6 +40,8 @@ export type PlayerMatchLogRow = {
   opponentShort: string;
   /** Result from the player's team's perspective, when their team is known. */
   result: "W" | "D" | "L" | null;
+  /** Formatted outcome badge, e.g. "W (PEN)", "L (PEN)" or "W", "L", "D". */
+  resultDisplay?: string | null;
   /** Compressed contribution line, e.g. "2 Goals · 1 Assist". Empty if none. */
   contribution: string;
   /** Sort key — finished games first, newest first. */
@@ -109,10 +116,11 @@ export function buildPlayerMatchLog(
     const opponentShort = isHome ? awayShort : isAway ? homeShort : `${homeShort}/${awayShort}`;
 
     let result: PlayerMatchLogRow["result"] = null;
-    if (finished && (isHome || isAway)) {
-      const us = isHome ? hs : as;
-      const them = isHome ? as : hs;
-      result = us > them ? "W" : us < them ? "L" : "D";
+    let resultDisplay: PlayerMatchLogRow["resultDisplay"] = null;
+    if (finished && (isHome || isAway) && teamId) {
+      const outcome = getMatchOutcome(m as Parameters<typeof getMatchOutcome>[0], teamId);
+      result = outcome.result;
+      resultDisplay = outcome.badge;
     }
 
     const contribution = CONTRIB_ORDER.map((type) => {
@@ -132,6 +140,7 @@ export function buildPlayerMatchLog(
       scoreline: finished ? `${homeShort} ${hs}–${as} ${awayShort}` : null,
       opponentShort,
       result,
+      resultDisplay,
       contribution,
       // Finished games sort above unfinished; within each, newest first.
       sortAt: (finished ? 1e15 : 0) + at,

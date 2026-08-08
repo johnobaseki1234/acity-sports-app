@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Clock, CalendarX } from "lucide-react";
 import { formatMatchTime, getStatusLabel } from "@/lib/utils/match";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { FriendlyBadge } from "@/components/ui/FriendlyBadge";
+import { formatMatchScoreline, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 import type { Match, MatchStatus, Season } from "@/lib/supabase/types";
 
 type Props = { allMatches: Match[]; seasons: Season[] };
@@ -214,6 +215,11 @@ function CalendarFixtureRow({ match }: { match: Match }) {
   const showScore = match.status === "live" || match.status === "halftime" || match.status === "finished";
   const sportSlug = (match.season as { sport?: { slug?: string } } | undefined)?.sport?.slug;
   const leagueName = (match.season as { name?: string } | undefined)?.name;
+  const result = resolveMatchResult(match);
+  const isFinished = match.status === "finished";
+  const homeWin = isFinished && result.winnerId === match.home_team_id;
+  const awayWin = isFinished && result.winnerId === match.away_team_id;
+  const penaltyText = isFinished ? penaltyWinnerText(match) : null;
 
   return (
     <Link href={`/match/${match.id}`} className="block rounded-2xl border border-white/10 bg-zinc-900/70 p-4 hover:border-white/20 transition-colors">
@@ -230,12 +236,18 @@ function CalendarFixtureRow({ match }: { match: Match }) {
       </div>
 
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div className="text-right font-bold text-white truncate">{match.home_team?.name}</div>
+        <div className={`text-right font-bold truncate ${homeWin ? "text-fenrix-volt" : awayWin ? "text-zinc-500" : "text-white"}`}>{match.home_team?.name}</div>
         <div className="text-center font-black tabular-nums text-lg min-w-16 text-white">
-          {showScore ? `${match.home_score} – ${match.away_score}` : <span className="text-zinc-500">vs</span>}
+          {showScore ? formatMatchScoreline(match) : <span className="text-zinc-500">vs</span>}
         </div>
-        <div className="font-bold text-white truncate">{match.away_team?.name}</div>
+        <div className={`font-bold truncate ${awayWin ? "text-fenrix-volt" : homeWin ? "text-zinc-500" : "text-white"}`}>{match.away_team?.name}</div>
       </div>
+
+      {penaltyText && (
+        <div className="mt-2 text-center text-[11px] font-black uppercase tracking-wider text-fenrix-volt">
+          {penaltyText}
+        </div>
+      )}
 
       {match.venue && match.venue !== "TBD" && (
         <div className="mt-2 text-center text-[11px] text-zinc-500">{match.venue}</div>

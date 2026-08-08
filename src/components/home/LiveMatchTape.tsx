@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate, formatMatchTime, periodShortTag } from "@/lib/utils/match";
 import { matchCompetitionName } from "@/lib/competitions/labels";
+import { getShootoutScore, resolveMatchResult } from "@/lib/utils/matchResult";
 import type { Match } from "@/lib/supabase/types";
 
 type Props = { matches: Match[] };
@@ -103,6 +104,10 @@ function TapeCard({ match }: { match: Match }) {
   const isFinished = match.status === "finished";
   const showScore = isLive || isFinished;
   const tag = periodShortTag(match);
+  const result = resolveMatchResult(match);
+  const shootout = getShootoutScore(match);
+  const homeWon = isFinished && result.winnerId === match.home_team_id;
+  const awayWon = isFinished && result.winnerId === match.away_team_id;
 
   return (
     <Link
@@ -126,9 +131,14 @@ function TapeCard({ match }: { match: Match }) {
         aria-live={isLive ? "polite" : undefined}
         aria-atomic={isLive ? "true" : undefined}
       >
-        <TapeTeam name={match.home_team?.short_name ?? match.home_team?.name ?? "Home"} color={match.home_team?.primary_color} score={showScore ? match.home_score : undefined} />
-        <TapeTeam name={match.away_team?.short_name ?? match.away_team?.name ?? "Away"} color={match.away_team?.primary_color} score={showScore ? match.away_score : undefined} />
+        <TapeTeam name={match.home_team?.short_name ?? match.home_team?.name ?? "Home"} color={match.home_team?.primary_color} score={showScore ? match.home_score : undefined} won={homeWon} lost={awayWon} />
+        <TapeTeam name={match.away_team?.short_name ?? match.away_team?.name ?? "Away"} color={match.away_team?.primary_color} score={showScore ? match.away_score : undefined} won={awayWon} lost={homeWon} />
       </div>
+      {shootout && (
+        <div className="mt-1 text-[10px] font-black uppercase tracking-wide text-fenrix-volt tabular-nums">
+          {shootout.home}-{shootout.away} pen
+        </div>
+      )}
 
       <div className="mt-2.5 pt-2 border-t border-white/10">
         {isLive ? (
@@ -148,14 +158,15 @@ function TapeCard({ match }: { match: Match }) {
   );
 }
 
-function TapeTeam({ name, color, score }: { name: string; color?: string; score?: number }) {
+function TapeTeam({ name, color, score, won, lost }: { name: string; color?: string; score?: number; won?: boolean; lost?: boolean }) {
+  const tone = won ? "text-fenrix-volt" : lost ? "text-zinc-500" : "text-white";
   return (
     <div className="flex items-center justify-between gap-2 py-0.5">
       <div className="flex items-center gap-1.5 min-w-0">
         <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ background: color ?? "#52525b" }} />
-        <span className="truncate text-xs font-bold text-white">{name}</span>
+        <span className={`truncate text-xs font-bold ${tone}`}>{name}</span>
       </div>
-      {score !== undefined && <span className="shrink-0 text-sm font-black tabular-nums text-white">{score}</span>}
+      {score !== undefined && <span className={`shrink-0 text-sm font-black tabular-nums ${tone}`}>{score}</span>}
     </div>
   );
 }

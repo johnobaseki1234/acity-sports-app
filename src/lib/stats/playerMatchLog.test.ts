@@ -65,9 +65,42 @@ describe("buildPlayerMatchLog", () => {
     expect(rows[0].result).toBe("L");
   });
 
-  it("derives a draw on level scores", () => {
+  it("derives a draw on level scores without penalties", () => {
     const rows = buildPlayerMatchLog([ev("m1", "goal", { home_score: 1, away_score: 1 })], TEAM);
     expect(rows[0].result).toBe("D");
+    expect(rows[0].resultDisplay).toBe("D");
+  });
+
+  it("derives W (PEN) when winning a penalty shootout", () => {
+    const rows = buildPlayerMatchLog(
+      [
+        ev("m1", "goal", {
+          home_score: 2,
+          away_score: 2,
+          home_shootout_score: 5,
+          away_shootout_score: 4,
+        }),
+      ],
+      TEAM
+    );
+    expect(rows[0].result).toBe("W");
+    expect(rows[0].resultDisplay).toBe("W (PEN)");
+  });
+
+  it("derives L (PEN) when losing a penalty shootout", () => {
+    const rows = buildPlayerMatchLog(
+      [
+        ev("m1", "goal", {
+          home_score: 2,
+          away_score: 2,
+          home_shootout_score: 3,
+          away_shootout_score: 4,
+        }),
+      ],
+      TEAM
+    );
+    expect(rows[0].result).toBe("L");
+    expect(rows[0].resultDisplay).toBe("L (PEN)");
   });
 
   it("names the opponent, not the player's own team", () => {

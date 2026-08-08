@@ -8,6 +8,7 @@ import { SportIcon } from "@/components/ui/SportIcon";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime, periodShortTag } from "@/lib/utils/match";
 import { matchCompetitionName } from "@/lib/competitions/labels";
+import { getShootoutScore, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 import type { Match, Team } from "@/lib/supabase/types";
 
 /**
@@ -48,6 +49,11 @@ export function MarqueeMatch({ match: initial }: { match: Match }) {
   const isFinished = match.status === "finished";
   const showScore = isLive || isFinished;
   const tag = periodShortTag(match);
+  const result = resolveMatchResult(match);
+  const shootout = getShootoutScore(match);
+  const penaltyText = isFinished ? penaltyWinnerText(match) : null;
+  const homeWon = isFinished && result.winnerId === match.home_team_id;
+  const awayWon = isFinished && result.winnerId === match.away_team_id;
 
   const homeColor = match.home_team?.primary_color ?? "#1f2937";
   const awayColor = match.away_team?.primary_color ?? "#1f2937";
@@ -91,7 +97,7 @@ export function MarqueeMatch({ match: initial }: { match: Match }) {
 
           {/* Teams & score */}
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 py-5 sm:gap-5 sm:py-7">
-            <MarqueeSide team={match.home_team} align="right" />
+            <MarqueeSide team={match.home_team} align="right" won={homeWon} lost={awayWon} />
             <div className="shrink-0 text-center">
               {showScore ? (
                 <div
@@ -101,15 +107,25 @@ export function MarqueeMatch({ match: initial }: { match: Match }) {
                   aria-label={isLive ? `${match.home_team?.name ?? "Home"} ${match.home_score ?? 0}, ${match.away_team?.name ?? "Away"} ${match.away_score ?? 0}` : undefined}
                   className="flex items-center justify-center gap-2 sm:gap-3"
                 >
-                  <Digit value={match.home_score ?? 0} lead={(match.home_score ?? 0) > (match.away_score ?? 0)} />
+                  <Digit value={match.home_score ?? 0} lead={homeWon || (isLive && (match.home_score ?? 0) > (match.away_score ?? 0))} dim={awayWon} />
                   <span className="text-2xl font-light leading-none text-zinc-600 sm:text-4xl">–</span>
-                  <Digit value={match.away_score ?? 0} lead={(match.away_score ?? 0) > (match.home_score ?? 0)} />
+                  <Digit value={match.away_score ?? 0} lead={awayWon || (isLive && (match.away_score ?? 0) > (match.home_score ?? 0))} dim={homeWon} />
                 </div>
               ) : (
                 <span className="text-2xl font-black tracking-tight text-zinc-500 sm:text-3xl">VS</span>
               )}
+              {shootout && (
+                <div className="mt-1 text-[10px] font-black uppercase tracking-wider text-fenrix-volt tabular-nums">
+                  {shootout.home}-{shootout.away} pen
+                </div>
+              )}
+              {penaltyText && (
+                <div className="mt-1 max-w-[220px] text-[10px] font-black uppercase leading-tight tracking-wider text-fenrix-volt">
+                  {penaltyText}
+                </div>
+              )}
             </div>
-            <MarqueeSide team={match.away_team} align="left" />
+            <MarqueeSide team={match.away_team} align="left" won={awayWon} lost={homeWon} />
           </div>
         </div>
 
@@ -127,7 +143,7 @@ export function MarqueeMatch({ match: initial }: { match: Match }) {
   );
 }
 
-function MarqueeSide({ team, align }: { team?: Team; align: "left" | "right" }) {
+function MarqueeSide({ team, align, won, lost }: { team?: Team; align: "left" | "right"; won?: boolean; lost?: boolean }) {
   const items = align === "right" ? "items-end text-right" : "items-start text-left";
   const color = team?.primary_color ?? "#3f3f46";
   return (
@@ -147,10 +163,10 @@ function MarqueeSide({ team, align }: { team?: Team; align: "left" | "right" }) 
           {team?.short_name?.slice(0, 3)}
         </span>
       )}
-      <span className="max-w-full truncate text-sm font-black leading-tight text-white sm:hidden">
+      <span className={`max-w-full truncate text-sm font-black leading-tight sm:hidden ${won ? "text-fenrix-volt" : lost ? "text-zinc-500" : "text-white"}`}>
         {team?.short_name ?? team?.name}
       </span>
-      <span className="hidden max-w-full truncate text-lg font-bold leading-tight text-white sm:block">
+      <span className={`hidden max-w-full truncate text-lg font-bold leading-tight sm:block ${won ? "text-fenrix-volt" : lost ? "text-zinc-500" : "text-white"}`}>
         {team?.name ?? team?.short_name}
       </span>
     </div>
@@ -158,7 +174,7 @@ function MarqueeSide({ team, align }: { team?: Team; align: "left" | "right" }) 
 }
 
 /** Big score digit that pops briefly when it changes; leader shown in Volt. */
-function Digit({ value, lead }: { value: number; lead: boolean }) {
+function Digit({ value, lead, dim }: { value: number; lead: boolean; dim?: boolean }) {
   const [flash, setFlash] = useState(false);
   const prev = useRef(value);
 
@@ -173,7 +189,7 @@ function Digit({ value, lead }: { value: number; lead: boolean }) {
   return (
     <span
       className={`text-5xl font-black leading-none tracking-tighter tabular-nums transition-transform duration-300 sm:text-7xl ${
-        lead ? "text-fenrix-volt" : "text-zinc-300"
+        lead ? "text-fenrix-volt" : dim ? "text-zinc-500" : "text-zinc-300"
       } ${flash ? "scale-[1.18]" : "scale-100"}`}
     >
       {value}

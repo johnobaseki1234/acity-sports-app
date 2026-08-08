@@ -21,6 +21,7 @@ import { computeVolleyballPlayerStats, computeVolleyballGameAverages, fmtHitting
 import { RemoteImage } from "../../../components/ui/RemoteImage";
 import { fetchInChunks } from "../../../lib/supabase/batch";
 import { buildPlayerMatchLog } from "../../../lib/stats/playerMatchLog";
+import { getMatchOutcome } from "../../../lib/utils/matchResult";
 import { buildFootballPlayerLine } from "../../../lib/football/matchRating";
 import { ratingTone } from "../../../lib/ratings/football";
 import { scoreValueFor } from "../../../lib/utils/singleGameStats";
@@ -161,7 +162,7 @@ function footballStatLines(row: Record<string, unknown> | undefined): StatLine[]
 const EVENT_SELECT = `
   id, event_type, match_minute, period, created_at, details,
   match:matches(
-    id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score,
+    id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score, home_penalty_score, away_penalty_score,
     home_team:teams!matches_home_team_id_fkey(short_name),
     away_team:teams!matches_away_team_id_fkey(short_name)
   )
@@ -279,7 +280,7 @@ async function deriveFootballRatings(
     .from("match_lineups")
     .select(
       `match:matches(
-        id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score,
+        id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score, home_penalty_score, away_penalty_score,
         home_team:teams!matches_home_team_id_fkey(short_name),
         away_team:teams!matches_away_team_id_fkey(short_name)
       )`
@@ -368,14 +369,20 @@ function appearanceLogRow(
   const awayShort = m.away_team?.short_name ?? "AWAY";
   const isHome = m.home_team_id === teamId;
   const isAway = m.away_team_id === teamId;
-  const us = isHome ? hs : as;
-  const them = isHome ? as : hs;
+  let result: ReturnType<typeof buildPlayerMatchLog>[number]["result"] = null;
+  let resultDisplay: string | null = null;
+  if (m.status === "finished" && (isHome || isAway)) {
+    const outcome = getMatchOutcome(m as Parameters<typeof getMatchOutcome>[0], teamId);
+    result = outcome.result;
+    resultDisplay = outcome.badge;
+  }
   return {
     matchId: m.id,
     date: m.scheduled_at ?? null,
     scoreline: `${homeShort} ${hs}–${as} ${awayShort}`,
     opponentShort: isHome ? awayShort : isAway ? homeShort : `${homeShort}/${awayShort}`,
-    result: isHome || isAway ? (us > them ? "W" : us < them ? "L" : "D") : null,
+    result,
+    resultDisplay,
     contribution: "",
     sortAt: 1e15 + (m.scheduled_at ? new Date(m.scheduled_at).getTime() : 0),
   };
@@ -396,18 +403,14 @@ function deriveBasketballPoints(rawEvents: RawEvent[], sport: Sport): Record<str
 async function getTeamForm(supabase: SupabaseLike, teamId: string): Promise<("W" | "D" | "L")[]> {
   const { data } = await supabase
     .from("matches")
-    .select("home_team_id, away_team_id, home_score, away_score")
+    .select("home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score, home_penalty_score, away_penalty_score")
     .eq("status", "finished")
     .or("match_type.is.null,match_type.neq.friendly")
     .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
     .order("scheduled_at", { ascending: false })
     .limit(5);
 
-  return (data ?? []).map((m) => {
-    const us = m.home_team_id === teamId ? m.home_score ?? 0 : m.away_score ?? 0;
-    const them = m.home_team_id === teamId ? m.away_score ?? 0 : m.home_score ?? 0;
-    return us > them ? "W" : us < them ? "L" : "D";
-  });
+  return (data ?? []).map((m) => getMatchOutcome(m as Parameters<typeof getMatchOutcome>[0], teamId).result);
 }
 
 const RATING_TEXT: Record<ReturnType<typeof ratingTone>, string> = {

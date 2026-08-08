@@ -8,6 +8,7 @@ import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate, formatMatchTime, periodShortTag } from "@/lib/utils/match";
 import { FriendlyBadge } from "@/components/ui/FriendlyBadge";
 import type { Match } from "@/lib/supabase/types";
+import { getShootoutScore, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 
 type Props = { matches: Match[] };
 
@@ -129,8 +130,11 @@ function MatchStrip({ match }: { match: Match }) {
   const isFinished = match.status === "finished";
   const showScore = isLive || isFinished;
   const tag = periodShortTag(match);
-  const homeWin = isFinished && match.home_score > match.away_score;
-  const awayWin = isFinished && match.away_score > match.home_score;
+  const result = resolveMatchResult(match);
+  const shootout = getShootoutScore(match);
+  const penaltyText = isFinished ? penaltyWinnerText(match) : null;
+  const homeWin = isFinished && result.winnerId === match.home_team_id;
+  const awayWin = isFinished && result.winnerId === match.away_team_id;
 
   return (
     <Link
@@ -195,6 +199,11 @@ function MatchStrip({ match }: { match: Match }) {
             >
               {match.away_score}
             </div>
+            {shootout && (
+              <div className="mt-0.5 text-[9px] font-black uppercase tracking-wide text-fenrix-volt">
+                {shootout.home}-{shootout.away} pen
+              </div>
+            )}
           </>
         ) : (
           <span className="grid place-items-center h-7 w-7 rounded-lg bg-white/5 border border-white/10 text-zinc-500 group-hover:text-fenrix-volt group-hover:border-fenrix-volt/40 transition-colors">
@@ -204,6 +213,11 @@ function MatchStrip({ match }: { match: Match }) {
       </div>
 
       <ChevronRight className="h-4 w-4 text-zinc-700 group-hover:text-zinc-400 transition-colors" />
+      {penaltyText && (
+        <div className="col-start-2 col-span-2 -mt-1 text-[10px] font-bold text-fenrix-volt truncate">
+          {penaltyText}
+        </div>
+      )}
     </Link>
   );
 }

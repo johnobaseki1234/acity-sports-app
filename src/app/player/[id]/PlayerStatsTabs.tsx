@@ -229,7 +229,7 @@ function RecentForm({ block }: { block: SportStatBlock }) {
               className="fx-tap-sm shrink-0"
               aria-label={`vs ${m.opponentShort}${m.result ? `, ${m.result === "W" ? "win" : m.result === "L" ? "loss" : "draw"}` : ""}`}
             >
-              <FormChip result={m.result} extra={extra} opponent={m.opponentShort} sport={block.sportSlug} />
+              <FormChip result={m.result} resultDisplay={m.resultDisplay} extra={extra} opponent={m.opponentShort} sport={block.sportSlug} />
             </Link>
           );
         })}
@@ -240,11 +240,13 @@ function RecentForm({ block }: { block: SportStatBlock }) {
 
 function FormChip({
   result,
+  resultDisplay,
   extra,
   opponent,
   sport,
 }: {
   result: "W" | "D" | "L" | null;
+  resultDisplay?: string | null;
   extra?: MatchExtra;
   opponent: string;
   sport: string;
@@ -264,16 +266,16 @@ function FormChip({
           {extra!.points} <span className="text-[9px] font-bold text-zinc-400">PTS</span>
         </span>
       ) : (
-        <span className={`grid h-5 w-5 place-items-center rounded-md text-[11px] font-black ${result ? RESULT_STYLE[result] : "bg-white/10 text-zinc-300"}`}>
-          {result ?? "—"}
+        <span className={`inline-flex h-5 min-w-5 px-1.5 items-center justify-center rounded-md text-[10px] font-black whitespace-nowrap leading-none ${result ? RESULT_STYLE[result] : "bg-white/10 text-zinc-300"}`}>
+          {resultDisplay ?? result ?? "—"}
         </span>
       )}
       <span className="max-w-[64px] truncate text-[10px] font-bold uppercase tracking-wide text-zinc-400">
         {opponent}
       </span>
       {(hasRating || hasPoints) && result && (
-        <span className={`grid h-4 w-4 place-items-center rounded text-[9px] font-black ${RESULT_STYLE[result]}`}>
-          {result}
+        <span className={`inline-flex h-4 min-w-4 px-1 items-center justify-center rounded text-[9px] font-black whitespace-nowrap leading-none ${RESULT_STYLE[result]}`}>
+          {resultDisplay ?? result}
         </span>
       )}
     </span>
@@ -439,10 +441,10 @@ function MatchCard({ row: m, extra }: { row: PlayerMatchLogRow; extra?: MatchExt
         />
         {m.result && (
           <span
-            className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs font-black ${RESULT_STYLE[m.result]}`}
+            className={`inline-flex h-7 min-w-7 px-2 shrink-0 items-center justify-center rounded-lg text-xs font-black whitespace-nowrap leading-none ${RESULT_STYLE[m.result]}`}
             aria-label={m.result === "W" ? "Win" : m.result === "L" ? "Loss" : "Draw"}
           >
-            {m.result}
+            {m.resultDisplay ?? m.result}
           </span>
         )}
         <div className="min-w-0 flex-1">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { resultForTeam } from "@/lib/utils/matchResult";
 
 type MatchResult = "W" | "D" | "L";
 
@@ -19,7 +20,7 @@ export default function TeamForm({ teamId }: Props) {
       // Pull last 5 finished matches where the team played
       const { data, error } = await supabase
         .from("matches")
-        .select("id, home_team_id, away_team_id, home_score, away_score, status, finished_at")
+        .select("id, home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score, status, finished_at")
         .eq("status", "finished")
         .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
         .order("finished_at", { ascending: false })
@@ -31,15 +32,7 @@ export default function TeamForm({ teamId }: Props) {
       }
 
       // Map raw scores into clear W / D / L results relative to this team
-      const parsedForm: MatchResult[] = data.map((match) => {
-        const isHome = match.home_team_id === teamId;
-        const teamScore = isHome ? (match.home_score ?? 0) : (match.away_score ?? 0);
-        const opponentScore = isHome ? (match.away_score ?? 0) : (match.home_score ?? 0);
-
-        if (teamScore > opponentScore) return "W";
-        if (teamScore === opponentScore) return "D";
-        return "L";
-      });
+      const parsedForm: MatchResult[] = data.map((match) => resultForTeam(match, teamId));
 
       // Reverse so it reads chronologically from left (oldest) to right (most recent)
       setFormResults(parsedForm.reverse());

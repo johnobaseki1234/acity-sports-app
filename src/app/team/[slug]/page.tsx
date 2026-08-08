@@ -8,6 +8,7 @@ import { RemoteImage } from "../../../components/ui/RemoteImage";
 import { CaptainBadge } from "../../../components/ui/CaptainBadge";
 import { computeCareerAverages, type CareerTotals } from "../../../lib/stats/careerAverages";
 import { positionFamily, type PositionFamily as FootballPositionFamily } from "../../../lib/football/position";
+import { formatMatchScoreline, resultForTeam, resolveMatchResult } from "../../../lib/utils/matchResult";
 import type { Match, Player, StaffRole, TeamStaff } from "../../../lib/supabase/types";
 
 interface TeamPageProps {
@@ -145,16 +146,13 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
   let losses = 0;
 
   results.forEach((match) => {
-    const isHome = match.home_team_id === team.id;
-    if (match.home_score === match.away_score) {
-      draws++;
-    } else if (
-      (isHome && match.home_score > match.away_score) ||
-      (!isHome && match.away_score > match.home_score)
-    ) {
+    const result = resultForTeam(match, team.id);
+    if (result === "W") {
       wins++;
-    } else {
+    } else if (result === "L") {
       losses++;
+    } else {
+      draws++;
     }
   });
 
@@ -266,14 +264,7 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
           ) : (
             <div className="space-y-2">
               {results.map((match) => (
-                <Link key={match.id} href={`/match/${match.id}`} className="px-3 py-2.5 rounded-xl border border-white/5 bg-white/[0.03] flex justify-between items-center gap-4 hover:border-fenrix-volt/40 transition">
-                  <span className="text-sm text-zinc-300 tabular-nums">
-                    <strong className={match.home_team_id === team.id ? "text-fenrix-volt" : "text-white"}>{match.home_team?.short_name}</strong>
-                    {" "}<span className="font-black">{match.home_score} – {match.away_score}</span>{" "}
-                    <strong className={match.away_team_id === team.id ? "text-fenrix-volt" : "text-white"}>{match.away_team?.short_name}</strong>
-                  </span>
-                  <span className="text-xs text-zinc-500 shrink-0 tabular-nums">{new Date(match.scheduled_at).toLocaleDateString()}</span>
-                </Link>
+                <TeamResultRow key={match.id} match={match} teamId={team.id} />
               ))}
             </div>
           )}
@@ -304,6 +295,39 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
         </div>
       )}
     </div>
+  );
+}
+
+function TeamResultRow({ match, teamId }: { match: Match; teamId: string }) {
+  const outcome = resultForTeam(match, teamId);
+  const result = resolveMatchResult(match);
+  const homeWon = result.winnerId === match.home_team_id;
+  const awayWon = result.winnerId === match.away_team_id;
+  const chip =
+    result.decidedBy === "penalties"
+      ? outcome === "W"
+        ? "W (PEN)"
+        : "L (PEN)"
+      : outcome;
+
+  return (
+    <Link href={`/match/${match.id}`} className="px-3 py-2.5 rounded-xl border border-white/5 bg-white/[0.03] flex justify-between items-center gap-4 hover:border-fenrix-volt/40 transition">
+      <span className="min-w-0 text-sm text-zinc-300 tabular-nums">
+        <strong className={homeWon ? "text-fenrix-volt" : awayWon ? "text-zinc-500" : "text-white"}>
+          {match.home_team?.short_name}
+        </strong>
+        {" "}<span className="font-black">{formatMatchScoreline(match)}</span>{" "}
+        <strong className={awayWon ? "text-fenrix-volt" : homeWon ? "text-zinc-500" : "text-white"}>
+          {match.away_team?.short_name}
+        </strong>
+      </span>
+      <span className="shrink-0 text-right">
+        <span className={`block text-[10px] font-black uppercase tracking-wider ${outcome === "W" ? "text-fenrix-volt" : outcome === "L" ? "text-fenrix-crimson" : "text-zinc-500"}`}>
+          {chip}
+        </span>
+        <span className="block text-xs text-zinc-500 tabular-nums">{new Date(match.scheduled_at).toLocaleDateString()}</span>
+      </span>
+    </Link>
   );
 }
 

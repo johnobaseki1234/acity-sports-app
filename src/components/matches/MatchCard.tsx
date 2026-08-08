@@ -9,6 +9,7 @@ import { SportIcon } from "@/components/ui/SportIcon";
 import { FriendlyBadge } from "@/components/ui/FriendlyBadge";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import { matchCompetitionName } from "@/lib/competitions/labels";
+import { formatMatchScoreline, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 
 type Props = { match: Match };
 
@@ -20,8 +21,12 @@ export function MatchCard({ match }: Props) {
 
   const homeName = match.home_team?.name ?? match.home_team?.short_name ?? "Home";
   const awayName = match.away_team?.name ?? match.away_team?.short_name ?? "Away";
+  const result = resolveMatchResult(match);
+  const homeWon = isFinished && result.winnerId === match.home_team_id;
+  const awayWon = isFinished && result.winnerId === match.away_team_id;
+  const penaltyText = isFinished ? penaltyWinnerText(match) : null;
   const cardLabel = showScore
-    ? `${homeName} ${match.home_score} – ${match.away_score} ${awayName}`
+    ? `${homeName} ${formatMatchScoreline(match)} ${awayName}`
     : `${homeName} vs ${awayName}, ${formatMatchTime(match.scheduled_at)}`;
 
   return (
@@ -68,7 +73,7 @@ export function MatchCard({ match }: Props) {
 
       {/* Score row */}
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:gap-3 pl-3">
-        <TeamSide team={match.home_team} />
+        <TeamSide team={match.home_team} won={homeWon} lost={awayWon} />
 
         <div className="text-center px-1 shrink-0">
           {showScore ? (
@@ -80,9 +85,13 @@ export function MatchCard({ match }: Props) {
                 isLive ? "text-fenrix-volt dark:text-fenrix-volt" : "text-zinc-900 dark:text-white"
               }`}
             >
-              {match.home_score}
+              <span className={homeWon ? "text-fenrix-volt dark:text-fenrix-volt" : awayWon ? "text-zinc-400 dark:text-zinc-500" : ""}>
+                {match.home_score}
+              </span>
               <span className="text-zinc-300 dark:text-zinc-600 mx-1 sm:mx-1.5 font-light">–</span>
-              {match.away_score}
+              <span className={awayWon ? "text-fenrix-volt dark:text-fenrix-volt" : homeWon ? "text-zinc-400 dark:text-zinc-500" : ""}>
+                {match.away_score}
+              </span>
             </div>
           ) : (
             <div className="px-3 py-1.5 rounded-xl bg-black/5 dark:bg-white/5 text-sm font-bold text-zinc-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
@@ -91,8 +100,14 @@ export function MatchCard({ match }: Props) {
           )}
         </div>
 
-        <TeamSide team={match.away_team} />
+        <TeamSide team={match.away_team} won={awayWon} lost={homeWon} />
       </div>
+
+      {penaltyText && (
+        <div className="mt-3 pl-3 text-center text-[11px] font-black uppercase tracking-wider text-fenrix-volt">
+          {penaltyText}
+        </div>
+      )}
 
       {/* Venue */}
       {match.venue && (
@@ -104,7 +119,20 @@ export function MatchCard({ match }: Props) {
   );
 }
 
-function TeamSide({ team }: { team?: { name: string; short_name: string; slug?: string; primary_color: string; logo_url?: string | null } }) {
+function TeamSide({
+  team,
+  won,
+  lost,
+}: {
+  team?: { name: string; short_name: string; slug?: string; primary_color: string; logo_url?: string | null };
+  won?: boolean;
+  lost?: boolean;
+}) {
+  const textClass = won
+    ? "text-fenrix-volt dark:text-fenrix-volt"
+    : lost
+      ? "text-zinc-400 dark:text-zinc-500"
+      : "text-zinc-900 dark:text-white";
   return (
     <div className="min-w-0 flex flex-col items-center gap-2 text-center">
       {team?.logo_url ? (
@@ -123,12 +151,12 @@ function TeamSide({ team }: { team?: { name: string; short_name: string; slug?: 
         <Link
           href={`/team/${team.slug}`}
           onClick={(e) => e.stopPropagation()}
-          className="block w-full font-bold text-xs sm:text-sm text-zinc-900 dark:text-white leading-tight truncate hover:underline"
+          className={`block w-full font-bold text-xs sm:text-sm leading-tight truncate hover:underline ${textClass}`}
         >
           {team?.name ?? team?.short_name}
         </Link>
       ) : (
-        <span className="block w-full font-bold text-xs sm:text-sm text-zinc-900 dark:text-white leading-tight truncate">
+        <span className={`block w-full font-bold text-xs sm:text-sm leading-tight truncate ${textClass}`}>
           {team?.name ?? team?.short_name}
         </span>
       )}

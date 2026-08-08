@@ -1,4 +1,5 @@
 import type { Match, Season, Standing, Team } from "@/lib/supabase/types";
+import { resultForTeam } from "@/lib/utils/matchResult";
 
 type TeamStanding = Standing & {
   points_for: number;
@@ -158,8 +159,8 @@ function buildRows(
     const home = table.get(match.home_team_id);
     const away = table.get(match.away_team_id);
     if (!home || !away) continue;
-    applyResult(home, match.home_score, match.away_score, config);
-    applyResult(away, match.away_score, match.home_score, config);
+    applyResult(home, match.home_score, match.away_score, resultForTeam(match, match.home_team_id), config);
+    applyResult(away, match.away_score, match.home_score, resultForTeam(match, match.away_team_id), config);
   }
 
   return table;
@@ -169,6 +170,7 @@ function applyResult(
   row: TeamStanding,
   scoreFor: number,
   scoreAgainst: number,
+  result: "W" | "D" | "L",
   config: Season["standings_config"]
 ) {
   row.played += 1;
@@ -178,10 +180,10 @@ function applyResult(
   row.points_against = row.goals_against;
   row.goal_diff = row.goals_for - row.goals_against;
 
-  if (scoreFor > scoreAgainst) {
+  if (result === "W") {
     row.won += 1;
     row.points += config.points_win;
-  } else if (scoreFor < scoreAgainst) {
+  } else if (result === "L") {
     row.lost += 1;
     row.points += config.points_loss;
   } else {

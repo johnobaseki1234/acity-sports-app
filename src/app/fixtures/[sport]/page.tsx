@@ -6,6 +6,7 @@ import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/ma
 import { SportIcon } from "@/components/ui/SportIcon";
 import { LeagueTags } from "@/components/home/LeagueTags";
 import { getActiveSeasons, isSeasonLive } from "@/lib/utils/leagues";
+import { formatMatchScoreline, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 import type { Match, Season, Sport, Team } from "@/lib/supabase/types";
 
 const MATCH_SELECT = `
@@ -222,6 +223,11 @@ function PageHeader({
 function FixtureRow({ match }: { match: Match }) {
   const showScore =
     match.status === "live" || match.status === "halftime" || match.status === "finished";
+  const result = resolveMatchResult(match);
+  const isFinished = match.status === "finished";
+  const homeWin = isFinished && result.winnerId === match.home_team_id;
+  const awayWin = isFinished && result.winnerId === match.away_team_id;
+  const penaltyText = isFinished ? penaltyWinnerText(match) : null;
 
   return (
     <Link href={`/match/${match.id}`} className="score-card block">
@@ -232,12 +238,17 @@ function FixtureRow({ match }: { match: Match }) {
         <span className="font-semibold">{getStatusLabel(match.status)}</span>
       </div>
       <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div className="text-right font-semibold">{match.home_team?.name}</div>
+        <div className={`text-right font-semibold ${homeWin ? "text-fenrix-volt" : awayWin ? "text-zinc-500" : ""}`}>{match.home_team?.name}</div>
         <div className="text-center font-black tabular-nums text-lg min-w-16">
-          {showScore ? `${match.home_score} – ${match.away_score}` : "vs"}
+          {showScore ? formatMatchScoreline(match) : "vs"}
         </div>
-        <div className="font-semibold">{match.away_team?.name}</div>
+        <div className={`font-semibold ${awayWin ? "text-fenrix-volt" : homeWin ? "text-zinc-500" : ""}`}>{match.away_team?.name}</div>
       </div>
+      {penaltyText && (
+        <div className="mt-2 text-center text-[11px] font-black uppercase tracking-wider text-fenrix-volt">
+          {penaltyText}
+        </div>
+      )}
       {match.matchday && (
         <div className="mt-2 text-center text-xs text-gray-400">Matchday {match.matchday}</div>
       )}

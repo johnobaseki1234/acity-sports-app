@@ -264,6 +264,25 @@ describe("computeStandings — aggregation", () => {
     expect(a.goal_diff).toBe(2 + 1 + 0 - (1 + 1 + 3));
     expect(a.points).toBe(4);
   });
+
+  it("counts a decisive penalty shootout as a win and loss, not a draw", () => {
+    const table = computeStandings({
+      teams: [A, B],
+      matches: [
+        {
+          ...match(A, B, 1, 1),
+          home_shootout_score: 4,
+          away_shootout_score: 2,
+        },
+      ],
+      season: season({}, "football"),
+    });
+    const a = table.find((r) => r.team_id === "a")!;
+    const b = table.find((r) => r.team_id === "b")!;
+    expect([a.won, a.drawn, a.lost, a.points]).toEqual([1, 0, 0, 3]);
+    expect([b.won, b.drawn, b.lost, b.points]).toEqual([0, 0, 1, 0]);
+    expect([a.goals_for, a.goals_against, a.goal_diff]).toEqual([1, 1, 0]);
+  });
 });
 
 describe("describeTiebreakers", () => {
