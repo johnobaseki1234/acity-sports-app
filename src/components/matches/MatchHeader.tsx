@@ -128,12 +128,6 @@ export function MatchHeader({
   return (
     <div className="sticky top-16 z-30">
       <div className="relative overflow-hidden rounded-2xl border border-[color:var(--fenrix-line)] bg-fenrix-charcoal text-white shadow-lg">
-        {/* Ambient glow */}
-        <div aria-hidden className="pointer-events-none absolute inset-0">
-          <div className="absolute -top-20 -left-16 h-56 w-56 rounded-full bg-fenrix-volt/[0.07] blur-3xl" />
-          <div className="absolute -bottom-24 -right-16 h-56 w-56 rounded-full bg-fenrix-crimson/[0.08] blur-3xl" />
-        </div>
-
         {/* Football gets the dedicated broadcast hero: crest-led scoreline,
             compact state badge and a key-incident ticker driven by the event
             ledger. Basketball and volleyball keep the shared strip below —

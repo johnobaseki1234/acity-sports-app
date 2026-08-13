@@ -43,13 +43,79 @@ export async function getNewsFeed(
 ): Promise<SiteContent[]> {
   const from = page * size;
   const to = from + size - 1;
-  const { data } = await supabase
-    .from("site_content")
-    .select("*")
-    .in("type", NEWS_TYPES)
-    .order("published_at", { ascending: false })
-    .range(from, to);
-  return (data ?? []) as SiteContent[];
+
+  const [{ data: contentRows }, { data: finishedMatches }] = await Promise.all([
+    supabase
+      .from("site_content")
+      .select("*")
+      .in("type", NEWS_TYPES)
+      .order("published_at", { ascending: false })
+      .range(from, to),
+    supabase
+      .from("matches")
+      .select(`
+        id, scheduled_at, status, home_score, away_score, recap_card_url,
+        home_team:teams!matches_home_team_id_fkey(name, short_name),
+        away_team:teams!matches_away_team_id_fkey(name, short_name),
+        season:seasons(name, sport:sports(name, slug))
+      `)
+      .eq("status", "finished")
+      .order("scheduled_at", { ascending: false })
+      .range(from, to),
+  ]);
+
+  const siteItems = (contentRows ?? []) as SiteContent[];
+
+  type FinishedMatchRow = {
+    id: string;
+    scheduled_at: string | null;
+    status: string;
+    home_score: number | null;
+    away_score: number | null;
+    recap_card_url: string | null;
+    home_team: { name?: string | null; short_name?: string | null } | null;
+    away_team: { name?: string | null; short_name?: string | null } | null;
+    season: { name?: string | null; sport?: { name?: string | null; slug?: string | null } | null } | null;
+  };
+
+  const matchRecapItems: SiteContent[] = ((finishedMatches ?? []) as unknown as FinishedMatchRow[]).map((m) => {
+    const homeName = m.home_team?.short_name || m.home_team?.name || "Home";
+    const awayName = m.away_team?.short_name || m.away_team?.name || "Away";
+    const homeFull = m.home_team?.name || homeName;
+    const awayFull = m.away_team?.name || awayName;
+    const sportName = m.season?.sport?.name || "Sports";
+    const seasonName = m.season?.name || "League";
+    const dateStr = m.scheduled_at || new Date().toISOString();
+
+    return {
+      id: `match-recap-${m.id}`,
+      type: "editorial_feature",
+      title: `${homeName} ${m.home_score ?? 0}–${m.away_score ?? 0} ${awayName}`,
+      subtitle: `${sportName} · ${seasonName}`,
+      body: `${homeFull} faced ${awayFull} in ${seasonName}. Final result: ${homeName} ${m.home_score ?? 0}–${m.away_score ?? 0} ${awayName}.`,
+      image_url: m.recap_card_url || null,
+      cta_label: "View Match",
+      cta_href: `/match/${m.id}`,
+      priority: 0,
+      is_active: true,
+      published_at: dateStr,
+      expires_at: null,
+      created_by: null,
+      created_at: dateStr,
+      updated_at: dateStr,
+    };
+  });
+
+  const combined = [...siteItems, ...matchRecapItems];
+  const seen = new Set<string>();
+  const unique = combined.filter((item) => {
+    if (seen.has(item.id)) return false;
+    seen.add(item.id);
+    return true;
+  });
+
+  unique.sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime());
+  return unique.slice(0, size);
 }
 
 /**

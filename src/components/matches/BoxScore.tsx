@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import Link from "next/link";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import type { Match, MatchEvent, MatchLineup, Player, Sport, Team } from "@/lib/supabase/types";
@@ -38,6 +38,33 @@ type Props = {
 type Row = { player: Player; stats: SingleGameStats };
 type FootballRow = { player: Player } & FootballPlayerLine;
 type VolleyballRow = { player: Player; stats: VolleyballPlayerStats };
+
+const MOBILE_PLAYER_NAME_MAX = 13;
+
+function compactPlayerName(name: string): string {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (clean.length <= MOBILE_PLAYER_NAME_MAX) return clean;
+
+  const parts = clean.split(" ");
+  if (parts.length >= 2) {
+    const last = parts[parts.length - 1];
+    const initial = parts[0]?.[0];
+    const abbreviated = initial ? `${initial}. ${last}` : last;
+    if (abbreviated.length <= MOBILE_PLAYER_NAME_MAX + 2) return abbreviated;
+  }
+
+  return clean.slice(0, MOBILE_PLAYER_NAME_MAX - 1).trimEnd() + "…";
+}
+
+function playerColumnStyle(players: Player[]): CSSProperties {
+  const longest = Math.max(
+    6,
+    ...players.map((player) => compactPlayerName(player.name).length)
+  );
+  return {
+    "--player-name-ch": `${Math.min(13, Math.max(7, longest))}ch`,
+  } as CSSProperties;
+}
 
 /** Shared tap/keyboard-activation props for a stat-line `<tr>` that opens the
  *  live telemetry sheet — a `<tr>` has no native interactive semantics, so
@@ -185,23 +212,28 @@ function TeamHeading({ name, slug }: { name: string; slug?: string }) {
 /** Player name cell that routes to the player's profile hub, remembering the box score to return to. */
 function PlayerNameCell({ player, matchId }: { player: Player; matchId?: string }) {
   const href = matchId ? `/player/${player.id}?fromMatch=${matchId}` : `/player/${player.id}`;
+  const mobileName = compactPlayerName(player.name);
   return (
     <Link
       href={href}
       onClick={(e) => e.stopPropagation()}
-      className="group/pl flex items-center gap-2 text-left w-full transition-all active:scale-[0.98] hover:opacity-100 opacity-95"
+      title={player.name}
+      className="group/pl flex w-[calc(var(--player-name-ch)+1.5rem)] items-center gap-1.5 text-left transition-all active:scale-[0.98] hover:opacity-100 opacity-95 sm:w-full sm:gap-2"
     >
       {player.photo_url ? (
-        <div className="relative h-6 w-6 shrink-0 rounded-md overflow-hidden bg-zinc-800 border border-white/10">
+        <div className="relative h-5 w-5 shrink-0 rounded-md overflow-hidden bg-zinc-800 border border-white/10 sm:h-6 sm:w-6">
           <RemoteImage src={player.photo_url} alt="" className="object-cover" sizes="24px" />
         </div>
       ) : (
-        <span className="grid place-items-center h-6 w-6 shrink-0 rounded-md bg-white/10 text-[10px] font-bold tabular-nums text-zinc-300">
+        <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-md bg-white/10 px-1 text-[9px] font-bold tabular-nums text-zinc-300 sm:h-6 sm:min-w-6 sm:text-[10px]">
           {player.jersey_number}
         </span>
       )}
-      <span className="font-semibold text-zinc-100 truncate group-hover/pl:text-fenrix-volt transition-colors">
+      <span className="hidden truncate font-semibold text-zinc-100 transition-colors group-hover/pl:text-fenrix-volt sm:inline">
         {player.name}
+      </span>
+      <span className="truncate font-semibold text-zinc-100 transition-colors group-hover/pl:text-fenrix-volt sm:hidden">
+        {mobileName}
       </span>
     </Link>
   );
@@ -224,25 +256,26 @@ function NcaaTeamGrid({
   if (rows.length === 0) return null;
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-zinc-900/70 overflow-hidden">
+    <div className="rounded-2xl border border-white/10 bg-zinc-900/70 overflow-hidden" style={playerColumnStyle(rows.map((r) => r.player))}>
       <TeamHeading name={teamName} slug={teamSlug} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs min-w-[560px]">
+      <div className="max-w-full overflow-x-auto">
+        <table className="w-full text-[11px] sm:min-w-[560px] sm:text-xs">
           <thead>
             <tr className="text-[9px] font-black uppercase tracking-wider text-zinc-300 border-b border-white/10">
-              <th className="text-left font-black pl-4 pr-2 py-2 sticky left-0 z-10 bg-zinc-900">Player</th>
+              <th className="sticky left-0 z-10 w-[calc(var(--player-name-ch)+2rem)] bg-zinc-900 py-2 pl-2 pr-1 text-left font-black sm:w-auto sm:pl-4 sm:pr-2">Player</th>
               <th className="text-right font-black px-1.5 py-2 w-10">PTS</th>
-              <th className="text-right font-black px-1.5 py-2 w-14">FG</th>
-              <th className="text-right font-black px-1.5 py-2 w-10">FG%</th>
-              <th className="text-right font-black px-1.5 py-2 w-14">3PT</th>
-              <th className="text-right font-black px-1.5 py-2 w-10">3P%</th>
-              <th className="text-right font-black px-1.5 py-2 w-14">FT</th>
-              <th className="text-right font-black px-1.5 py-2 w-10">FT%</th>
+              <th className="text-right font-black px-1 py-2 w-9 sm:px-1.5 sm:w-14">REB</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-14 sm:table-cell">FG</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-10 sm:table-cell">FG%</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-14 sm:table-cell">3PT</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-10 sm:table-cell">3P%</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-14 sm:table-cell">FT</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-10 sm:table-cell">FT%</th>
               <th className="text-right font-black px-1.5 py-2 w-10">AST</th>
               <th className="text-right font-black px-1.5 py-2 w-10">STL</th>
               <th className="text-right font-black px-1.5 py-2 w-10">BLK</th>
-              <th className="text-right font-black px-1.5 py-2 w-10">TO</th>
-              <th className="text-right font-black pl-1.5 pr-4 py-2 w-10">PF</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-10 sm:table-cell">TO</th>
+              <th className="hidden text-right font-black pl-1.5 pr-4 py-2 w-10 sm:table-cell">PF</th>
             </tr>
           </thead>
           <tbody>
@@ -256,31 +289,32 @@ function NcaaTeamGrid({
                   {...rowInteractionProps(onSelectPlayer, player)}
                   className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${onSelectPlayer ? "cursor-pointer" : ""}`}
                 >
-                  <td className="pl-4 pr-2 py-2 sticky left-0 z-10 bg-zinc-900">
+                  <td className="sticky left-0 z-10 w-[calc(var(--player-name-ch)+2rem)] bg-zinc-900 py-1.5 pl-2 pr-1 sm:w-auto sm:py-2 sm:pl-4 sm:pr-2">
                     <PlayerNameCell player={player} matchId={matchId} />
                   </td>
-                  <td className={`text-right px-1.5 py-2 tabular-nums font-black ${stats.score > 0 ? "text-fenrix-volt" : "text-zinc-300"}`}>
+                  <td className={`text-right px-1.5 py-1.5 tabular-nums font-black sm:py-2 ${stats.score > 0 ? "text-fenrix-volt" : "text-zinc-300"}`}>
                     {stats.score}
                   </td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">
+                  <td className="text-right px-1 py-1.5 tabular-nums text-zinc-300 sm:px-1.5 sm:py-2">{totalRebounds(stats)}</td>
+                  <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">
                     {stats.fgMade}-{stats.fgAttempted}
                   </td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{fgPct}</td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">
+                  <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">{fgPct}</td>
+                  <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">
                     {stats.threeMade}-{stats.threeAttempted}
                   </td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{threePct}</td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">
+                  <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">{threePct}</td>
+                  <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">
                     {stats.ftMade}-{stats.ftAttempted}
                   </td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{ftPct}</td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{stats.assists}</td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{stats.steals}</td>
-                  <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{stats.blocks}</td>
-                  <td className={`text-right px-1.5 py-2 tabular-nums font-semibold ${stats.turnovers > 0 ? "text-fenrix-crimson" : "text-zinc-300"}`}>
+                  <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">{ftPct}</td>
+                  <td className="text-right px-1.5 py-1.5 tabular-nums text-zinc-300 sm:py-2">{stats.assists}</td>
+                  <td className="text-right px-1.5 py-1.5 tabular-nums text-zinc-300 sm:py-2">{stats.steals}</td>
+                  <td className="text-right px-1.5 py-1.5 tabular-nums text-zinc-300 sm:py-2">{stats.blocks}</td>
+                  <td className={`hidden text-right px-1.5 py-2 tabular-nums font-semibold sm:table-cell ${stats.turnovers > 0 ? "text-fenrix-crimson" : "text-zinc-300"}`}>
                     {stats.turnovers}
                   </td>
-                  <td className={`text-right pl-1.5 pr-4 py-2 tabular-nums font-bold ${stats.fouls > 0 ? "text-fenrix-crimson" : "text-zinc-300"}`}>
+                  <td className={`hidden text-right pl-1.5 pr-4 py-2 tabular-nums font-bold sm:table-cell ${stats.fouls > 0 ? "text-fenrix-crimson" : "text-zinc-300"}`}>
                     {stats.fouls}
                   </td>
                 </tr>
@@ -333,21 +367,22 @@ function FootballTeamGrid({
   if (rows.length === 0) return null;
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-zinc-900/70 overflow-hidden">
+    <div className="rounded-2xl border border-white/10 bg-zinc-900/70 overflow-hidden" style={playerColumnStyle(rows.map((r) => r.player))}>
       <TeamHeading name={teamName} slug={teamSlug} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-xs min-w-[580px]">
+      <div className="max-w-full overflow-x-auto">
+        <table className="w-full text-[11px] sm:min-w-[580px] sm:text-xs">
           <thead>
             <tr className="text-[9px] font-black uppercase tracking-wider text-zinc-300 border-b border-white/10">
-              <th className="text-left font-black pl-4 pr-2 py-2 sticky left-0 z-10 bg-zinc-900">Player</th>
-              <th className="text-right font-black px-1.5 py-2 w-12">MIN</th>
+              <th className="sticky left-0 z-10 w-[calc(var(--player-name-ch)+2rem)] bg-zinc-900 py-2 pl-2 pr-1 text-left font-black sm:w-auto sm:pl-4 sm:pr-2">Player</th>
+              <th className="text-right font-black px-1 py-2 w-10 sm:px-1.5 sm:w-12">MIN</th>
               <th className="text-right font-black px-1.5 py-2 w-10">G</th>
               <th className="text-right font-black px-1.5 py-2 w-10">A</th>
-              <th className="text-right font-black px-1.5 py-2 w-14">S/SOT</th>
-              <th className="text-right font-black px-1.5 py-2 w-10">TK</th>
-              <th className="text-right font-black px-1.5 py-2 w-10">INT</th>
-              <th className="text-right font-black px-1.5 py-2 w-10">SV</th>
-              <th className="text-right font-black pl-1.5 pr-4 py-2 w-14">Rating</th>
+              <th className="text-right font-black px-1 py-2 w-9 sm:hidden">SOT</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-14 sm:table-cell">S/SOT</th>
+              <th className="text-right font-black px-1 py-2 w-9 sm:px-1.5 sm:w-10">TK</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-10 sm:table-cell">INT</th>
+              <th className="hidden text-right font-black px-1.5 py-2 w-10 sm:table-cell">SV</th>
+              <th className="hidden text-right font-black pl-1.5 pr-4 py-2 w-14 sm:table-cell">Rating</th>
             </tr>
           </thead>
           <tbody>
@@ -357,25 +392,26 @@ function FootballTeamGrid({
                 {...rowInteractionProps(onSelectPlayer, player)}
                 className={`border-b border-white/5 last:border-0 hover:bg-white/[0.04] transition-colors ${onSelectPlayer ? "cursor-pointer" : ""} ${involvement.isAppearance ? "" : "opacity-55"}`}
               >
-                <td className="pl-4 pr-2 py-2 sticky left-0 z-10 bg-zinc-900">
+                <td className="sticky left-0 z-10 w-[calc(var(--player-name-ch)+2rem)] bg-zinc-900 py-1.5 pl-2 pr-1 sm:w-auto sm:py-2 sm:pl-4 sm:pr-2">
                   <PlayerNameCell player={player} matchId={matchId} />
                 </td>
-                <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">
+                <td className="text-right px-1 py-1.5 tabular-nums text-zinc-300 sm:px-1.5 sm:py-2">
                   {involvement.isAppearance
                     ? `${involvement.minutesEstimated ? "~" : ""}${involvement.minutesPlayed}'`
                     : "—"}
                 </td>
-                <td className={`text-right px-1.5 py-2 tabular-nums font-black ${stats.score > 0 ? "text-fenrix-volt" : "text-zinc-300"}`}>
+                <td className={`text-right px-1.5 py-1.5 tabular-nums font-black sm:py-2 ${stats.score > 0 ? "text-fenrix-volt" : "text-zinc-300"}`}>
                   {stats.score}
                 </td>
-                <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{stats.assists}</td>
-                <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">
+                <td className="text-right px-1.5 py-1.5 tabular-nums text-zinc-300 sm:py-2">{stats.assists}</td>
+                <td className="text-right px-1 py-1.5 tabular-nums text-zinc-300 sm:hidden">{stats.shotsOnTarget}</td>
+                <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">
                   {stats.shots}/{stats.shotsOnTarget}
                 </td>
-                <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{stats.tackles}</td>
-                <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{stats.interceptions}</td>
-                <td className="text-right px-1.5 py-2 tabular-nums text-zinc-300">{stats.saves}</td>
-                <td className="text-right pl-1.5 pr-4 py-2">
+                <td className="text-right px-1 py-1.5 tabular-nums text-zinc-300 sm:px-1.5 sm:py-2">{stats.tackles}</td>
+                <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">{stats.interceptions}</td>
+                <td className="hidden text-right px-1.5 py-2 tabular-nums text-zinc-300 sm:table-cell">{stats.saves}</td>
+                <td className="hidden text-right pl-1.5 pr-4 py-2 sm:table-cell">
                   <RatingBadge rating={rating.rating} />
                 </td>
               </tr>

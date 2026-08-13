@@ -100,17 +100,17 @@ export function FootballMatchHero({
   const hasSummary = homeSummary.length > 0 || awaySummary.length > 0;
 
   return (
-    <div className="relative flex w-full flex-col px-3 pt-2.5 sm:px-5 sm:pt-3.5">
+    <div className="relative flex w-full flex-col px-3 pt-2 sm:px-5 sm:pt-3">
       <CompetitionMeta
         season={matchCompetitionName(match)}
         matchday={knockoutRound ?? (match.matchday ? `Matchday ${match.matchday}` : null)}
         venue={match.venue}
       />
 
-      <div className="grid grid-cols-[minmax(0,0.78fr)_auto_minmax(0,0.78fr)] items-center gap-x-1.5 py-2.5 sm:gap-x-5 sm:py-4">
+      <div className="grid grid-cols-[minmax(0,0.78fr)_auto_minmax(0,0.78fr)] items-center gap-x-1.5 py-1.5 sm:gap-x-5 sm:py-3">
         <TeamColumn team={match.home_team} align="right" won={homeWon} lost={awayWon} />
 
-        <div className="flex min-w-[96px] shrink-0 flex-col items-center text-center sm:min-w-[144px]">
+        <div className="flex min-w-[88px] shrink-0 flex-col items-center text-center sm:min-w-[144px]">
           <StatusBadge match={match} isLive={isLive} extraTime={extraTime} hasShootout={Boolean(displayedShootout)} />
           {showScore ? (
             <div
@@ -118,7 +118,7 @@ export function FootballMatchHero({
               aria-live={isLive ? "polite" : undefined}
               aria-atomic={isLive ? "true" : undefined}
               aria-label={isLive ? `${match.home_team?.name ?? "Home"} ${match.home_score ?? 0}, ${match.away_team?.name ?? "Away"} ${match.away_score ?? 0}` : undefined}
-              className="mt-1 flex items-baseline justify-center gap-x-1.5 sm:mt-1.5 sm:gap-x-3"
+              className="mt-0.5 flex items-baseline justify-center gap-x-1.5 sm:mt-1.5 sm:gap-x-3"
             >
               <ScoreDigit value={match.home_score ?? 0} leading={homeWon || (isLive && (match.home_score ?? 0) > (match.away_score ?? 0))} dim={awayWon} />
               <span className="text-4xl font-light leading-none text-zinc-600 sm:text-6xl">-</span>
@@ -149,7 +149,7 @@ export function FootballMatchHero({
       {hasSummary && (
         <>
           <span aria-hidden className="fx-rule-x" />
-          <div className="grid grid-cols-2 gap-x-2 py-2.5 sm:gap-x-6 sm:py-3">
+          <div className="grid grid-cols-2 gap-x-2 py-1.5 sm:gap-x-6 sm:py-3">
             <EventSummary side="home" items={homeSummary} />
             <EventSummary side="away" items={awaySummary} />
           </div>
@@ -197,17 +197,17 @@ function TeamColumn({ team, align, won, lost }: { team?: Team; align: "left" | "
   const hasBadge = Boolean(team?.logo_url);
 
   const inner = (
-    <div className={`flex min-w-0 flex-col gap-y-1 ${alignment}`}>
+    <div className={`flex min-w-0 flex-col gap-y-0.5 sm:gap-y-1 ${alignment}`}>
       {hasBadge ? (
         <div
-          className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-white/5 sm:h-14 sm:w-14"
+          className="relative h-8 w-8 shrink-0 overflow-hidden rounded-lg bg-white/5 sm:h-14 sm:w-14"
           style={{ boxShadow: `0 0 0 1px ${color}44, 0 8px 24px -12px ${color}` }}
         >
           <RemoteImage src={team!.logo_url!} alt="" className="object-contain" sizes="56px" />
         </div>
       ) : (
         <span
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[11px] font-black uppercase text-white sm:h-14 sm:w-14 sm:text-xs"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[10px] font-black uppercase text-white sm:h-14 sm:w-14 sm:text-xs"
           style={{ background: color, boxShadow: `0 0 0 1px ${color}44, 0 8px 24px -12px ${color}` }}
         >
           {team?.short_name?.slice(0, 3)}
@@ -216,7 +216,7 @@ function TeamColumn({ team, align, won, lost }: { team?: Team; align: "left" | "
       <span className={`max-w-full truncate text-xs font-black uppercase leading-none sm:text-base ${won ? "text-fenrix-volt" : lost ? "text-zinc-500" : "text-white"}`}>
         {team?.short_name ?? team?.name}
       </span>
-      <span className="max-w-full truncate text-[10px] font-semibold leading-tight text-zinc-500 sm:text-xs">
+      <span className="max-w-full truncate text-[9px] font-semibold leading-tight text-zinc-500 sm:text-xs">
         {team?.name ?? team?.short_name}
       </span>
     </div>
@@ -233,7 +233,7 @@ function TeamColumn({ team, align, won, lost }: { team?: Team; align: "left" | "
 function ScoreDigit({ value, leading, dim }: { value: number; leading: boolean; dim?: boolean }) {
   return (
     <span
-      className={`text-6xl font-black leading-none tabular-nums sm:text-8xl ${
+      className={`text-5xl font-black leading-none tabular-nums sm:text-8xl ${
         leading ? "text-fenrix-volt" : dim ? "text-zinc-500" : "text-zinc-100"
       }`}
     >
@@ -310,9 +310,15 @@ function incidentCategory(kind: KeyIncident["kind"]): number {
 function buildTeamSummary(incidents: KeyIncident[], side: "home" | "away"): SummaryItem[] {
   return incidents
     .filter((incident) => incident.side === side)
-    .filter((incident) => incident.kind !== "substitution")
+    .filter((incident) =>
+      incident.kind === "goal" ||
+      incident.kind === "own_goal" ||
+      incident.kind === "penalty_scored" ||
+      incident.kind === "penalty_miss"
+    )
     .slice()
     .sort((a, b) => incidentCategory(a.kind) - incidentCategory(b.kind))
+    .slice(0, 3)
     .map((incident) => ({
       id: incident.id,
       kind: incident.kind,
@@ -339,11 +345,11 @@ function EventSummary({ side, items }: { side: "home" | "away"; items: SummaryIt
   if (items.length === 0) return <div className={`min-w-0 ${alignment}`} aria-hidden />;
 
   return (
-    <ul className={`flex min-w-0 flex-col gap-y-1 ${alignment}`} aria-label={`${side} match events`}>
+    <ul className={`flex min-w-0 flex-col gap-y-0.5 sm:gap-y-1 ${alignment}`} aria-label={`${side} match events`}>
       {items.map((item) => (
         <li key={item.id} className={`flex max-w-full items-start gap-x-1.5 ${side === "home" ? "flex-row-reverse" : ""}`}>
           <IncidentIcon kind={item.kind} />
-          <span className="min-w-0 text-[11px] font-semibold leading-tight text-zinc-200 sm:text-xs">
+          <span className="min-w-0 text-[10px] font-semibold leading-tight text-zinc-200 sm:text-xs">
             <span className="inline-flex max-w-full items-baseline gap-x-1">
               <span className="truncate">{item.primaryName}</span>
               {item.minute && <span className="shrink-0 font-bold tabular-nums text-zinc-500">{item.minute}</span>}
@@ -352,7 +358,7 @@ function EventSummary({ side, items }: { side: "home" | "away"; items: SummaryIt
               )}
             </span>
             {item.secondaryName && item.secondaryLabel === "assist" && (
-              <span className="block max-w-full truncate text-[9px] font-medium text-zinc-500 sm:text-[10px]">
+              <span className="hidden max-w-full truncate text-[9px] font-medium text-zinc-500 sm:block sm:text-[10px]">
                 assist {item.secondaryName}
               </span>
             )}
@@ -377,8 +383,8 @@ function IncidentIcon({ kind }: { kind: SummaryItem["kind"] }) {
             : "text-fenrix-volt";
 
   return (
-    <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center ${color}`}>
-      <EventIcon type={type} className="h-3.5 w-3.5" strokeWidth={2.5} />
+    <span className={`mt-0.5 grid h-3.5 w-3.5 shrink-0 place-items-center sm:h-4 sm:w-4 ${color}`}>
+      <EventIcon type={type} className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.5} />
     </span>
   );
 }

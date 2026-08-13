@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Megaphone, Newspaper, Star, Clock, ArrowRight, Loader2, Newspaper as FeedIcon } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { NEWS_PAGE_SIZE, NEWS_TYPES } from "@/lib/utils/content";
+import { getNewsFeed, NEWS_PAGE_SIZE } from "@/lib/utils/content";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import { cloudinaryUrl } from "@/lib/cloudinary/image";
 import { linkifyEntities, type EntityLink } from "@/lib/utils/entityLinks";
@@ -44,15 +44,7 @@ export function NewsFeed({ initial, directory = [] }: { initial: SiteContent[]; 
   const loadMore = useCallback(async () => {
     if (loading || done) return;
     setLoading(true);
-    const from = nextPage * NEWS_PAGE_SIZE;
-    const to = from + NEWS_PAGE_SIZE - 1;
-    const { data } = await supabase
-      .from("site_content")
-      .select("*")
-      .in("type", NEWS_TYPES)
-      .order("published_at", { ascending: false })
-      .range(from, to);
-    const rows = (data ?? []) as SiteContent[];
+    const rows = await getNewsFeed(supabase, nextPage, NEWS_PAGE_SIZE);
     setItems((prev) => {
       const seen = new Set(prev.map((i) => i.id));
       return [...prev, ...rows.filter((r) => !seen.has(r.id))];
