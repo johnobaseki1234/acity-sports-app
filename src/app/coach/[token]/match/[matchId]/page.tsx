@@ -15,7 +15,7 @@ export default async function CoachMatchLineupPage({ params }: PageProps) {
       id, scheduled_at,
       home_team:teams!matches_home_team_id_fkey(name),
       away_team:teams!matches_away_team_id_fkey(name),
-      season:seasons(id, squad_size, sport:sports(slug))
+      season:seasons(id, sport:sports(slug))
     `)
     .eq("id", matchId)
     .single();
@@ -29,7 +29,6 @@ export default async function CoachMatchLineupPage({ params }: PageProps) {
   }
 
   const sportSlug = (match.season as any)?.sport?.slug as "football" | "basketball" | undefined;
-  const squadSize = (match.season as any)?.squad_size ?? null;
   const seasonId = (match.season as any)?.id ?? null;
 
   return (
@@ -40,12 +39,11 @@ export default async function CoachMatchLineupPage({ params }: PageProps) {
       <h1 className="text-lg font-black text-white">
         {(match.home_team as any)?.name} <span className="text-zinc-500 font-light">vs</span> {(match.away_team as any)?.name}
       </h1>
-      {sportSlug ? (
+      {sportSlug === "football" || sportSlug === "basketball" ? (
         <CoachLineupBuilder
           token={token}
           matchId={match.id}
           sportSlug={sportSlug}
-          squadSize={squadSize}
           scheduledAt={match.scheduled_at}
           seasonId={seasonId}
         />

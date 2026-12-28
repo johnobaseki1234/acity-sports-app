@@ -97,7 +97,6 @@ export default async function AdminMatchPage({ params }: PageProps) {
                   teamId={team.id}
                   matchId={typedMatch.id}
                   sportSlug={sport.slug as "football" | "basketball"}
-                  squadSize={typedMatch.season?.squad_size ?? null}
                   scheduledAt={typedMatch.scheduled_at}
                   seasonId={typedMatch.season?.id ?? null}
                 />

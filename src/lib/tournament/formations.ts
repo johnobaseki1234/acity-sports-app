@@ -1,31 +1,13 @@
-export const FORMATIONS_9_A_SIDE = {
-  "3-3-2": [
-    { role: "GK", x: 50, y: 90 },
+/** Pilot football plays 3-3-1 plus the keeper. Historical pitches use stored coordinates. */
+export const FOOTBALL_FORMATION = [
+  { id: "gk", label: "GK", x: 50, y: 88 },
+  { id: "lb", label: "LB", x: 18, y: 64 },
+  { id: "cb", label: "CB", x: 50, y: 64 },
+  { id: "rb", label: "RB", x: 82, y: 64 },
+  { id: "lm", label: "LM", x: 18, y: 40 },
+  { id: "cm", label: "CM", x: 50, y: 40 },
+  { id: "rm", label: "RM", x: 82, y: 40 },
+  { id: "st", label: "ST", x: 50, y: 16 },
+];
 
-    { role: "LB", x: 20, y: 70 },
-    { role: "CB", x: 50, y: 70 },
-    { role: "RB", x: 80, y: 70 },
-
-    { role: "LM", x: 20, y: 50 },
-    { role: "CM", x: 50, y: 50 },
-    { role: "RM", x: 80, y: 50 },
-
-    { role: "ST", x: 35, y: 20 },
-    { role: "ST", x: 65, y: 20 },
-  ],
-
-  "2-4-2": [
-    { role: "GK", x: 50, y: 90 },
-
-    { role: "CB", x: 35, y: 70 },
-    { role: "CB", x: 65, y: 70 },
-
-    { role: "LM", x: 15, y: 50 },
-    { role: "CM", x: 40, y: 50 },
-    { role: "CM", x: 60, y: 50 },
-    { role: "RM", x: 85, y: 50 },
-
-    { role: "ST", x: 35, y: 20 },
-    { role: "ST", x: 65, y: 20 },
-  ],
-};
+export const FOOTBALL_SIZE = FOOTBALL_FORMATION.length;

@@ -164,9 +164,9 @@ async function seedFootballMatch(match) {
   const outfield = (roster) => roster.filter((p) => p.position !== "GK");
   const gk = (roster) => roster.find((p) => p.position === "GK");
 
-  const startXI = 9; // squad_size on both ACPL and AFA
-  const homeStarters = await submitLineup(match.id, match.home_team_id, homeRoster, startXI);
-  const awayStarters = await submitLineup(match.id, match.away_team_id, awayRoster, startXI);
+  const starterCount = 8; // squad_size on both ACPL and AFA
+  const homeStarters = await submitLineup(match.id, match.home_team_id, homeRoster, starterCount);
+  const awayStarters = await submitLineup(match.id, match.away_team_id, awayRoster, starterCount);
 
   for (const half of [1, 2]) {
     await logEvent(match.id, match.home_team_id, "half_start", null, half);

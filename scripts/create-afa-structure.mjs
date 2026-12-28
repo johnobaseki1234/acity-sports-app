@@ -41,7 +41,7 @@ const leagueId = await ensure({
   is_tournament: false,
   standings_config: PTS,
   regular_season_matchweeks: 10,
-  squad_size: 9,
+  squad_size: 8,
   playoff_format: "best_of_3",
 });
 
@@ -62,7 +62,7 @@ for (const child of [
       competition_kind: child.competition_kind,
       standings_config: PTS,
       regular_season_matchweeks: child.regular_season_matchweeks,
-      squad_size: 9,
+      squad_size: 8,
       playoff_format: "best_of_3",
     });
   } catch (e) {

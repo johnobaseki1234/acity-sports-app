@@ -1,6 +1,7 @@
 ﻿"use client";
 
 import { useState, FormEvent } from "react";
+import { FOOTBALL_SIZE } from "@/lib/tournament/formations";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import type { School, Season, Sport } from "@/lib/supabase/types";
@@ -29,7 +30,6 @@ export function SeasonForm({
     start_date: season?.start_date ?? "",
     end_date: season?.end_date ?? "",
     is_active: season?.is_active ?? false,
-    squad_size: season?.squad_size != null ? String(season.squad_size) : "11",
     playoff_format: season?.playoff_format ?? "best_of_3",
     regular_season_matchweeks: season?.regular_season_matchweeks != null ? String(season.regular_season_matchweeks) : "",
     standings_source_season_id: season?.standings_source_season_id ?? "",
@@ -59,8 +59,7 @@ export function SeasonForm({
     const payload = {
       ...form,
       school_id: form.school_id || null,
-      // Squad size only applies to football (9/10/11-aside); other sports use their defaults.
-      squad_size: isFootball ? parseInt(form.squad_size) : null,
+      squad_size: isFootball ? FOOTBALL_SIZE : null,
       regular_season_matchweeks: form.regular_season_matchweeks ? parseInt(form.regular_season_matchweeks) : null,
       // Preserve whatever cup stages this season already declared — only the
       // points/draw/loss values come from the sport default.
@@ -145,26 +144,9 @@ export function SeasonForm({
         </div>
       )}
       {sports.find((s) => s.id === form.sport_id)?.slug === "football" && (
-        <div>
-          <label className="label">Team Size (a-side)</label>
-          <div className="grid grid-cols-3 gap-2">
-            {["9", "10", "11"].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => set("squad_size", n)}
-                className={`h-11 rounded-xl text-sm font-bold transition ${
-                  form.squad_size === n
-                    ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
-                    : "bg-black/5 dark:bg-white/5 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-700"
-                }`}
-              >
-                {n}-aside
-              </button>
-            ))}
-          </div>
-          <p className="text-[11px] text-gray-400 mt-1.5">Sets the tactical lineup format for every match in this league.</p>
-        </div>
+        <p className="text-sm font-bold text-fenrix-volt">
+          {FOOTBALL_SIZE}-a-side football · 1 goalkeeper and 7 outfield players
+        </p>
       )}
 
       <div>

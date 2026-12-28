@@ -39,7 +39,7 @@ export type Season = {
    *  league table instead of their own (phase-bt) — e.g. a new term's Agha
    *  Cup still owed against last term's final standings. Null = use own. */
   standings_source_season_id?: string | null;
-  /** Ambassador-provisioned team size for football (9/10/11-aside); null = sport default (phase-l). */
+  /** New football seasons use eight starters. Legacy sizes may differ. */
   squad_size?: number | null;
   /** Post-season series length (phase-r). */
   playoff_format: "best_of_3" | "best_of_5" | "best_of_7";

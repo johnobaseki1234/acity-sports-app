@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeRowSpacing, toFullPitch } from "./lineupGeometry";
+import { FOOTBALL_FORMATION } from "@/lib/tournament/formations";
 
 type Row = { x: number; y: number };
 
@@ -41,6 +42,16 @@ describe("row normalisation", () => {
 });
 
 describe("no marker collisions at phone width", () => {
+  it("fits eight distinct starter slots including one goalkeeper on either half", () => {
+    expect(FOOTBALL_FORMATION).toHaveLength(8);
+    expect(new Set(FOOTBALL_FORMATION.map(s => s.id)).size).toBe(8);
+    expect(FOOTBALL_FORMATION.filter(s => s.id === "gk")).toHaveLength(1);
+    for (const side of ["home", "away"] as const) {
+      const gaps = rowGapsPx(FOOTBALL_FORMATION.map(s => s.y), side, MIN_PITCH_PX);
+      expect(Math.min(...gaps)).toBeGreaterThanOrEqual(MARKER_HEIGHT_PX);
+    }
+  });
+
   const ELEVEN = [88, 70, 70, 70, 70, 45, 45, 45, 18, 18, 18];
   const NINE = [88, 70, 70, 70, 45, 45, 45, 18, 18];
 

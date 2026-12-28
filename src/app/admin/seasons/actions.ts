@@ -1,5 +1,6 @@
 "use server";
 
+import { FOOTBALL_SIZE } from "@/lib/tournament/formations";
 import { revalidatePath } from "next/cache";
 import type { Season } from "@/lib/supabase/types";
 import { requireAdmin, checkAdmin, auditLog } from "@/lib/auth/adminGuard";
@@ -59,7 +60,7 @@ export async function startNextSeason(input: {
   const admin = await checkAdmin();
   if (!admin.ok) return { ok: false, error: admin.error };
   const { supabase } = admin.ctx;
-  const { data: sourceRow } = await supabase.from("seasons").select("*").eq("id", input.seasonId).single();
+  const { data: sourceRow } = await supabase.from("seasons").select("*, sport:sports(slug)").eq("id", input.seasonId).single();
   const old = sourceRow as Season | null;
   if (!old) return { ok: false, error: "Season not found." };
   if (old.is_tournament) return { ok: false, error: "Pick the league season itself, not a cup/tournament." };
@@ -79,7 +80,7 @@ export async function startNextSeason(input: {
       competition_kind: null,
       parent_season_id: null,
       standings_config: old.standings_config,
-      squad_size: old.squad_size,
+      squad_size: old.sport?.slug === "football" ? FOOTBALL_SIZE : null,
       playoff_format: old.playoff_format,
       regular_season_matchweeks: old.regular_season_matchweeks,
     })

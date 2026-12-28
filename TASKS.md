@@ -1,0 +1,37 @@
+# Fenrix implementation checklist
+
+Checked items have a passing production build and a local browser check. Keep live verification separate.
+
+## P0
+- [ ] 01 Dependency security updates (High)
+- [x] 02 Eight-a-side editors, season creation, rollover and test fixtures
+- [ ] 02 Verify database validation and correct season metadata (High, live approval required)
+- [ ] 03 Reconcile own goals and shootouts (official records and database review required)
+- [ ] 04 Paginate the competition leaderboard and surface failures
+- [ ] 04 Check other multi-match queries for truncation
+- [ ] 05 Finalization, notifications and progression (High, database)
+- [ ] 06 Private URLs, login redirects and cache boundaries (High)
+- [ ] 07 Deployed RLS, storage, role checks and account review (High, Supabase access needed)
+- [ ] 08 Durable offline replay and volleyball confirmation (High)
+- [ ] 09 Atomic destructive operations and recovery checks (High, database)
+
+## P1
+- [ ] Football fouls
+- [ ] Total passes
+- [ ] Key passes
+- [ ] Completed and incomplete passes
+- [ ] Registration, recovery and role destinations
+- [ ] Preferences, standings and season rollover
+- [ ] Competition and roster readiness
+- [ ] Errors, retry states and scheduling time zones
+- [ ] Narrow header and resilient smoke tests
+- [ ] Pilot operations and rehearsal
+
+## P2
+- [ ] Accessibility, performance and design consistency
+- [ ] Lint, types, CI and clean install
+- [ ] Migration inventory, docs and unused modules
+
+## Shipping
+- [ ] Push reviewed commits, verify preview isolation and test preview
+- [ ] Obtain approval before production
