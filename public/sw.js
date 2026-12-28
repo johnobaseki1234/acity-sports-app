@@ -1,6 +1,6 @@
 // Bump this on every deploy that changes caching behavior — it's the only
 // way the browser detects this file changed and installs the new worker.
-const CACHE_NAME = "fenrix-v5";
+const CACHE_NAME = "fenrix-v6";
 
 const OFFLINE_FILES = [
   "/offline.html",
@@ -28,7 +28,7 @@ self.addEventListener("activate", (event) => {
 
       await Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith("fenrix-v") && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       );
 
@@ -61,24 +61,21 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets
-  event.respondWith(
-    caches.match(event.request).then(async (cached) => {
-      const network = fetch(event.request)
-        .then((response) => {
-          const clone = response.clone();
-
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, clone);
-          });
-
-          return response;
-        })
-        .catch(() => cached);
-
-      return cached || network;
-    })
-  );
+  // Only cache the offline shell and versioned framework assets. Leave page
+  // data, API responses and capability links to the browser and server.
+  if (url.search || event.request.headers.has("RSC") || event.request.headers.has("Authorization")) return;
+  if (!OFFLINE_FILES.includes(url.pathname) && !url.pathname.startsWith("/_next/static/")) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(event.request);
+    if (cached) return cached;
+    const response = await fetch(event.request);
+    const policy = response.headers.get("cache-control") || "";
+    if (response.status === 200 && !response.redirected && !/private|no-store/i.test(policy)) {
+      await cache.put(event.request, response.clone()).catch(() => {});
+    }
+    return response;
+  })());
 });
 
 // ── Client-side notification inbox ──────────────────────────────

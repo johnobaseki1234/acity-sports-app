@@ -11,7 +11,8 @@ Checked items have a passing production build and a local browser check. Keep li
 - [x] 04 Repair player history reads and page rating data
 - [ ] 04 Check other multi-match queries for truncation
 - [ ] 05 Finalization, notifications and progression (High, database)
-- [ ] 06 Private URLs, login redirects and cache boundaries (High)
+- [x] 06 Restrict login redirects, analytics entry points, referrers and offline storage
+- [ ] 06 Verify provider logs and historical link handling with owner
 - [ ] 07 Deployed RLS, storage, role checks and account review (High, Supabase access needed)
 - [ ] 08 Durable offline replay and volleyball confirmation (High)
 - [ ] 09 Atomic destructive operations and recovery checks (High, database)
