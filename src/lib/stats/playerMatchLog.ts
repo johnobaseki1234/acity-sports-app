@@ -9,11 +9,13 @@
  * result, and the player's own stat line — which is the thing they share.
  */
 
+import { FOOTBALL_SHOOTOUT_PERIOD } from "@/lib/football/matchPhases";
 import { humanizeEventType } from "@/lib/utils/humanizeEventType";
 import { getMatchOutcome } from "@/lib/utils/matchResult";
 
 export type PlayerMatchEventRow = {
   event_type: string;
+  period?: number | null;
   created_at: string;
   match?: {
     id: string;
@@ -99,6 +101,8 @@ export function buildPlayerMatchLog(
       entry = { row: m, counts: new Map() };
       byMatch.set(m.id, entry);
     }
+    // A shootout still belongs in the result, but never adds a player goal.
+    if (e.event_type === "penalty_scored" && (e.period ?? 1) >= FOOTBALL_SHOOTOUT_PERIOD) continue;
     entry.counts.set(e.event_type, (entry.counts.get(e.event_type) ?? 0) + 1);
   }
 

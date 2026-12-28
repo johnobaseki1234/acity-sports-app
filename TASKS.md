@@ -8,7 +8,7 @@ Checked items have a passing production build and a local browser check. Keep li
 - [ ] 02 Verify database validation and correct season metadata (High, live approval required)
 - [ ] 03 Reconcile own goals and shootouts (official records and database review required)
 - [x] 04 Paginate the competition leaderboard and surface failures
-- [ ] 04 Repair player history reads and page rating data
+- [x] 04 Repair player history reads and page rating data
 - [ ] 04 Check other multi-match queries for truncation
 - [ ] 05 Finalization, notifications and progression (High, database)
 - [ ] 06 Private URLs, login redirects and cache boundaries (High)

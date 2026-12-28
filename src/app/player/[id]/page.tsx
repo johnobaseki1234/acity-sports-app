@@ -19,7 +19,7 @@ import {
 } from "../../../lib/stats/leagueRanks";
 import { computeVolleyballPlayerStats, computeVolleyballGameAverages, fmtHittingPct } from "../../../lib/volleyball/stats";
 import { RemoteImage } from "../../../components/ui/RemoteImage";
-import { fetchInChunks } from "../../../lib/supabase/batch";
+import { readPages, fetchInChunks } from "../../../lib/supabase/batch";
 import { buildPlayerMatchLog } from "../../../lib/stats/playerMatchLog";
 import { getMatchOutcome } from "../../../lib/utils/matchResult";
 import { buildFootballPlayerLine } from "../../../lib/football/matchRating";
@@ -47,6 +47,8 @@ type RawEvent = {
     away_team_id?: string | null;
     home_score?: number | null;
     away_score?: number | null;
+    home_shootout_score?: number | null;
+    away_shootout_score?: number | null;
     home_team?: { short_name: string | null } | null;
     away_team?: { short_name: string | null } | null;
   } | null;
@@ -162,7 +164,7 @@ function footballStatLines(row: Record<string, unknown> | undefined): StatLine[]
 const EVENT_SELECT = `
   id, event_type, match_minute, period, created_at, details,
   match:matches(
-    id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score, home_penalty_score, away_penalty_score,
+    id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score,
     home_team:teams!matches_home_team_id_fkey(short_name),
     away_team:teams!matches_away_team_id_fkey(short_name)
   )
@@ -263,7 +265,7 @@ function per90(total: number, minutes: number): number | null {
 /**
  * Football match ratings for the profile, computed by the SAME engine the box
  * score and player drawer use (`buildFootballPlayerLine`), over the player's
- * recent finished matches. Bounded: three queries covering at most 15 matches,
+ * recent finished matches. Read the full ledger for at most 15 matches,
  * never a per-match fan-out.
  */
 async function deriveFootballRatings(
@@ -276,17 +278,18 @@ async function deriveFootballRatings(
   // clean minutes without logging a single event. Union in every finished
   // match the player was named in a SUBMITTED lineup for, so their rating
   // universe matches the box score's.
-  const { data: lineupMatches } = await supabase
+  const lineupMatches = await readPages((from, to) => supabase
     .from("match_lineups")
     .select(
       `match:matches(
-        id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score, home_penalty_score, away_penalty_score,
+        id, scheduled_at, status, home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score,
         home_team:teams!matches_home_team_id_fkey(short_name),
         away_team:teams!matches_away_team_id_fkey(short_name)
       )`
     )
     .eq("player_id", rec.id)
-    .not("submitted_at", "is", null);
+    .not("submitted_at", "is", null)
+    .order("match_id").range(from, to));
 
   const byId = new Map<string, NonNullable<RawEvent["match"]>>();
   for (const m of finishedMatches(rawEvents)) byId.set(m.id, m);
@@ -300,12 +303,13 @@ async function deriveFootballRatings(
   if (matches.length === 0) return null;
   const matchIds = matches.map((m) => m.id);
 
-  const [{ data: evRows }, { data: luRows }] = await Promise.all([
-    supabase.from("match_events").select("*").in("match_id", matchIds),
-    supabase.from("match_lineups").select("*").in("match_id", matchIds),
+  const [allEvents, allLineups] = await Promise.all([
+    readPages<MatchEvent>((from, to) => supabase.from("match_events")
+      .select("*").in("match_id", matchIds).order("id").range(from, to)),
+    readPages<MatchLineup>((from, to) => supabase.from("match_lineups")
+      .select("*").in("match_id", matchIds).not("submitted_at", "is", null)
+      .order("match_id").order("player_id").range(from, to)),
   ]);
-  const allEvents = (evRows ?? []) as MatchEvent[];
-  const allLineups = (luRows ?? []) as MatchLineup[];
 
   const extras: Record<string, MatchExtra> = {};
   const ratings: number[] = [];
@@ -401,15 +405,16 @@ function deriveBasketballPoints(rawEvents: RawEvent[], sport: Sport): Record<str
 
 /** Last-five W/D/L strip for the player's team — competitive matches only. */
 async function getTeamForm(supabase: SupabaseLike, teamId: string): Promise<("W" | "D" | "L")[]> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("matches")
-    .select("home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score, home_penalty_score, away_penalty_score")
+    .select("home_team_id, away_team_id, home_score, away_score, home_shootout_score, away_shootout_score")
     .eq("status", "finished")
     .or("match_type.is.null,match_type.neq.friendly")
     .or(`home_team_id.eq.${teamId},away_team_id.eq.${teamId}`)
     .order("scheduled_at", { ascending: false })
     .limit(5);
 
+  if (error) throw new Error("Could not load recent results.");
   return (data ?? []).map((m) => getMatchOutcome(m as Parameters<typeof getMatchOutcome>[0], teamId).result);
 }
 
@@ -535,7 +540,7 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
     if (!competition) continue;
     const { sport, leagueName } = competition;
 
-    const { data: events } = await supabase
+    const events = await readPages((from, to) => supabase
       .from("match_events")
       .select(EVENT_SELECT)
       .eq("player_id", rec.id)
@@ -543,7 +548,7 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
       // season shot map and the recent-form list, all of which would otherwise
       // keep showing plays the scorer has already struck off.
       .is("voided_at", null)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false }).order("id").range(from, to));
 
     const rawEvents = (events ?? []) as unknown as RawEvent[];
     const viewRow = allStats.find((r) => String(r.player_id) === rec.id);

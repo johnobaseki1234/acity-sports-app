@@ -28,6 +28,17 @@ function ev(
 }
 
 describe("buildPlayerMatchLog", () => {
+  it("keeps a shootout result without scoring the kick as a player goal", () => {
+    const [row] = buildPlayerMatchLog([{
+      ...ev("m1", "penalty_scored", {
+        home_score: 1, away_score: 1, home_shootout_score: 4, away_shootout_score: 2,
+      }),
+      period: 5,
+    }], TEAM);
+    expect(row.result).toBe("W");
+    expect(row.contribution).toBe("");
+  });
+
   it("groups a player's events into one row per match", () => {
     const rows = buildPlayerMatchLog(
       [ev("m1", "goal"), ev("m1", "assist"), ev("m2", "goal")],
