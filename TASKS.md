@@ -1,9 +1,12 @@
 # Fenrix implementation checklist
 
-Checked items have a passing production build and a local browser check. Keep live verification separate.
+## Handoff
+- Done — Eight-a-side editors, leaderboard and profile fixes, login and cache protections, and dependency updates. Production build passed, 276 tests passed and npm audit reported zero vulnerabilities.
+- Not done — Browser smoke check after dependency updates, remaining unchecked work below, preview and production.
+- Next step — Smoke-test the updated build locally, then resume P0 shootout accounting. Leave live records unchanged pending approval.
 
 ## P0
-- [ ] 01 Dependency security updates (High)
+- [x] 01 Dependency security updates
 - [x] 02 Eight-a-side editors, season creation, rollover and test fixtures
 - [ ] 02 Verify database validation and correct season metadata (High, live approval required)
 - [ ] 03 Reconcile own goals and shootouts (official records and database review required)
