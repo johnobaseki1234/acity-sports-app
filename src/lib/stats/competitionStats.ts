@@ -11,7 +11,10 @@
  * Pure: callers supply already-fetched rows.
  */
 
+import { FOOTBALL_SHOOTOUT_PERIOD } from "@/lib/football/matchPhases";
+
 export type LedgerEvent = {
+  period?: number | null;
   match_id: string;
   player_id: string | null;
   assist_player_id?: string | null;
@@ -80,7 +83,7 @@ export function aggregateCompetitionStats(
   };
 
   for (const e of events) {
-    if (e.voided_at) continue; // voided events never count
+    if (e.voided_at || (e.period ?? 1) >= FOOTBALL_SHOOTOUT_PERIOD) continue;
     if (!matchIds.has(e.match_id)) continue;
 
     if (e.player_id) {

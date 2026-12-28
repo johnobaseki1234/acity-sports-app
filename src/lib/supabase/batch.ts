@@ -34,3 +34,17 @@ export async function fetchInChunks<Row>(
   const results = await Promise.all(batches.map((batch) => query(batch)));
   return results.flatMap((r) => r.data ?? []);
 }
+
+/** Callers must order by a unique key. Fail the whole read on any missing page. */
+export async function readPages<T>(
+  query: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>
+): Promise<T[]> {
+  const size = 500;
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await query(rows.length, rows.length + size - 1);
+    if (error || !data) throw new Error("Could not load all results.");
+    rows.push(...data);
+    if (data.length < size) return rows;
+  }
+}

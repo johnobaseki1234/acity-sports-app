@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { chunk, fetchInChunks, IN_CHUNK_SIZE } from "./batch";
+import { readPages, chunk, fetchInChunks, IN_CHUNK_SIZE } from "./batch";
 
 describe("chunk", () => {
   it("returns nothing for an empty list", () => {
@@ -57,5 +57,22 @@ describe("fetchInChunks", () => {
   it("treats a null data payload as no rows rather than throwing", async () => {
     const rows = await fetchInChunks<{ id: string }>(["a"], () => Promise.resolve({ data: null }));
     expect(rows).toEqual([]);
+  });
+});
+
+describe("readPages", () => {
+  it.each([0, 999, 1000, 1001, 1528])("returns all %i ordered records", async size => {
+    const expected = Array.from({ length: size }, (_, i) => i);
+    const rows = await readPages(async (from, to) => ({
+      data: expected.slice(from, to + 1), error: null,
+    }));
+    expect(rows).toEqual(expected);
+  });
+
+  it("rejects partial data if a later page fails", async () => {
+    await expect(readPages(async from => from
+      ? { data: null, error: new Error("Unavailable") }
+      : { data: Array(500).fill(1), error: null }
+    )).rejects.toThrow("Could not load all results");
   });
 });

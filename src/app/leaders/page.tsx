@@ -19,7 +19,7 @@ import {
   type LineupStarter,
 } from "@/lib/stats/competitionStats";
 import { stageLabel, stageOrder, seasonCupStages } from "@/lib/competitions/labels";
-import { fetchInChunks } from "@/lib/supabase/batch";
+import { chunk, fetchInChunks, readPages } from "@/lib/supabase/batch";
 import type { CompetitionStage, Season } from "@/lib/supabase/types";
 
 type StatRow = Record<string, any>;
@@ -192,90 +192,59 @@ function LeagueLeadersContent() {
   // re-run this effect continuously and snap the selected tab back to League.
   const activeSeasonId = activeSeason?.id ?? null;
 
+  const [statsFailed, setStatsFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const footballId = activeSeason?.sport?.slug === "football" ? activeSeasonId : null;
+
   useEffect(() => {
     setCompetition("league");
-    setCompRows(null);
-    if (!activeSeasonId) {
-      setStages([]);
-      return;
-    }
-    let cancelled = false;
-    supabase
-      .from("matches")
-      .select("stage")
-      .eq("season_id", activeSeasonId)
-      .then(({ data }) => {
-        if (!cancelled) setStages(seasonCupStages(null, (data ?? []) as { stage?: CompetitionStage | null }[]));
-      });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSeasonId]);
+    setStages([]);
+  }, [footballId]);
 
-  // Load ledger-derived stats for whichever competition is selected.
   useEffect(() => {
-    if (!activeSeasonId) {
-      setCompRows(null);
-      return;
-    }
-
+    if (!footballId) return;
     let cancelled = false;
     setCompLoading(true);
-    (async () => {
-      let matchQuery = supabase
-        .from("matches")
-        .select("id, stage")
-        .eq("season_id", activeSeasonId)
-        // Only finished matches count — same rule as the player_stats view.
-        // Without this, a LIVE match's in-progress events leaked onto the
-        // competition leaderboards while the career view ignored them, so the
-        // two surfaces disagreed for the duration of every live game.
-        .eq("status", "finished")
-        .neq("match_type", "friendly");
-      // "All Competitions" pulls every stage of this season; a named stage (or
-      // the default "league") filters down to just that one.
-      if (competition !== "all") {
-        matchQuery = matchQuery.eq("stage", competition);
+    setStatsFailed(false);
+    setCompRows(null);
+
+    async function load(id: string) {
+      const matches = await readPages<{ id: string; stage: CompetitionStage | null; status: string }>(
+        (from, to) => supabase.from("matches").select("id, stage, status")
+          .eq("season_id", id).neq("match_type", "friendly")
+          .order("id").range(from, to)
+      );
+      if (cancelled) return;
+      setStages(seasonCupStages(activeSeason, matches));
+      const matchIds = new Set(matches
+        .filter(m => m.status === "finished" && (competition === "all" || (m.stage ?? "league") === competition))
+        .map(m => m.id));
+      const events: LedgerEvent[] = [];
+      const starters: LineupStarter[] = [];
+      for (const ids of chunk([...matchIds])) {
+        if (cancelled) return;
+        const [eventPage, starterPage] = await Promise.all([
+          readPages<LedgerEvent>((from, to) => supabase.from("match_events")
+            .select("match_id, player_id, assist_player_id, team_id, event_type, period, voided_at")
+            .in("match_id", ids).order("id").range(from, to)),
+          readPages<LineupStarter>((from, to) => supabase.from("match_lineups")
+            .select("match_id, player_id, team_id").in("match_id", ids)
+            .eq("is_starter", true).not("submitted_at", "is", null)
+            .order("match_id").order("player_id").range(from, to)),
+        ]);
+        events.push(...eventPage);
+        starters.push(...starterPage);
       }
-      const { data: matchRows } = await matchQuery;
-      const matchIds = new Set((matchRows ?? []).map((m) => m.id as string));
-      if (matchIds.size === 0) {
-        if (!cancelled) {
-          setCompRows([]);
-          setCompLoading(false);
-        }
-        return;
-      }
-      const [{ data: eventRows }, { data: starterRows }] = await Promise.all([
-        supabase
-          .from("match_events")
-          .select("match_id, player_id, assist_player_id, team_id, event_type, voided_at")
-          .in("match_id", [...matchIds]),
-        // Starters count as appearances even when they log no event.
-        supabase
-          .from("match_lineups")
-          .select("match_id, player_id, team_id")
-          .in("match_id", [...matchIds])
-          .eq("is_starter", true)
-          .not("submitted_at", "is", null),
-      ]);
-      if (!cancelled) {
-        setCompRows(
-          aggregateCompetitionStats(
-            (eventRows ?? []) as LedgerEvent[],
-            matchIds,
-            (starterRows ?? []) as LineupStarter[]
-          )
-        );
-        setCompLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSeasonId, competition, dataVersion]);
+      if (!cancelled) setCompRows(aggregateCompetitionStats(events, matchIds, starters));
+    }
+
+    load(footballId).catch(() => {
+      if (!cancelled) setStatsFailed(true);
+    }).finally(() => {
+      if (!cancelled) setCompLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [footballId, activeSeason, competition, retry, supabase]);
 
   // Team ids rostered under the selected (or followed) league(s) — scopes
   // player_stats (a career-wide aggregate with no season_id) down accordingly.
@@ -328,21 +297,6 @@ function LeagueLeadersContent() {
         })
         .filter((p) => p.gamesPlayed > 0),
     [basketballLeaders, gameCounts]
-  );
-
-  // Clean sheets come straight from the player_stats view (per-keeper, derived
-  // from the submitted-lineup GK) so this board and the player profile agree.
-  const footballTotals = useMemo(
-    () =>
-      footballLeaders.map((p): StatRow => ({
-        ...p,
-        cleanSheets: p.clean_sheets ?? 0,
-        tackles: p.tackles ?? 0,
-        saves: p.saves ?? 0,
-        // Populated once the phase-bi view ships the column; 0 until then.
-        interceptions: p.interceptions ?? 0,
-      })),
-    [footballLeaders]
   );
 
   const getTopLeaders = (list: StatRow[], key: string, limit = 5) =>
@@ -410,7 +364,7 @@ function LeagueLeadersContent() {
                 sortKey="ppg"
               />
             )}
-            {showFootball && stages.length > 0 && (
+            {showFootball && (
               <div className="animate-in fade-in duration-200">
                 <div className="flex items-center gap-2 mb-4 border-l-4 border-fenrix-volt pl-3">
                   <SportIcon slug="football" className="h-5 w-5 text-fenrix-volt" />
@@ -419,7 +373,7 @@ function LeagueLeadersContent() {
 
                 {/* Competition tabs — the cup and super cup belong to this
                     league, but their stats stay separate unless "All" is picked. */}
-                <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1 mb-5">
+                {stages.length > 0 && <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1 mb-5">
                   <CompetitionTab label="League" active={competition === "league"} onClick={() => setCompetition("league")} />
                   {stages
                     .slice()
@@ -433,9 +387,14 @@ function LeagueLeadersContent() {
                       />
                     ))}
                   <CompetitionTab label="All Competitions" active={competition === "all"} onClick={() => setCompetition("all")} />
-                </div>
+                </div>}
 
-                {compLoading ? (
+                {statsFailed ? (
+                  <p role="alert" className="text-sm text-zinc-300 py-6">
+                    Could not load all competition stats.
+                    <button className="ml-3 text-fenrix-volt font-bold" onClick={() => setRetry(v => v + 1)}>Retry</button>
+                  </p>
+                ) : compLoading ? (
                   <p className="text-zinc-500 text-sm py-6">Loading {competition === "league" ? "league" : "competition"} stats…</p>
                 ) : !compRows || compRows.length === 0 ? (
                   <p className="text-zinc-500 text-sm py-6">
@@ -459,6 +418,10 @@ function LeagueLeadersContent() {
                           items={getTopLeaders(enriched, "goals")} renderStat={(i) => `${i.goals} G`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
                         <LeaderCard title="Assists" icon={<Zap className="h-4 w-4 text-fenrix-volt" />}
                           items={getTopLeaders(enriched, "assists")} renderStat={(i) => `${i.assists} A`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                        {stages.length === 0 && (
+                          <LeaderCard title="Career Clean Sheets" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
+                            items={getTopLeaders(footballLeaders, "clean_sheets")} renderStat={(i) => `${i.clean_sheets} CS`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
+                        )}
                         <LeaderCard title="Tackles" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
                           items={getTopLeaders(enriched, "tackles")} renderStat={(i) => `${i.tackles} TK`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
                         <LeaderCard title="Interceptions" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
@@ -468,33 +431,6 @@ function LeagueLeadersContent() {
                       </div>
                     );
                   })()
-                )}
-              </div>
-            )}
-
-            {showFootball && stages.length === 0 && (
-              <div className="animate-in fade-in duration-200">
-                <div className="flex items-center gap-2 mb-6 border-l-4 border-fenrix-volt pl-3">
-                  <SportIcon slug="football" className="h-5 w-5 text-fenrix-volt" />
-                  <h2 className="text-xl font-bold tracking-wide uppercase text-white">{leagueLabel} Season Totals</h2>
-                </div>
-                {footballLeaders.length === 0 ? (
-                  <p className="text-zinc-500 text-sm">No football stats yet.</p>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                    <LeaderCard title="Top Goalscorers" icon={<Star className="h-4 w-4 text-fenrix-volt" />}
-                      items={getTopLeaders(footballTotals, "goals")} renderStat={(i) => `${i.goals} G`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
-                    <LeaderCard title="Assists" icon={<Zap className="h-4 w-4 text-fenrix-volt" />}
-                      items={getTopLeaders(footballTotals, "assists")} renderStat={(i) => `${i.assists} A`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
-                    <LeaderCard title="Clean Sheets" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
-                      items={getTopLeaders(footballTotals, "cleanSheets")} renderStat={(i) => `${i.cleanSheets} CS`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
-                    <LeaderCard title="Tackles" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
-                      items={getTopLeaders(footballTotals, "tackles")} renderStat={(i) => `${i.tackles} TK`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
-                    <LeaderCard title="Interceptions" icon={<Shield className="h-4 w-4 text-fenrix-volt" />}
-                      items={getTopLeaders(footballTotals, "interceptions")} renderStat={(i) => `${i.interceptions} INT`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
-                    <LeaderCard title="Saves" icon={<Gauge className="h-4 w-4 text-fenrix-volt" />}
-                      items={getTopLeaders(footballTotals, "saves")} renderStat={(i) => `${i.saves} SV`} photoMap={photoMap} teamSlugMap={teamSlugMap} />
-                  </div>
                 )}
               </div>
             )}

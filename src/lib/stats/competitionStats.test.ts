@@ -17,6 +17,9 @@ const rowFor = (events: LedgerEvent[], playerId = "p1") =>
   aggregateCompetitionStats(events, ids).find((r) => r.player_id === playerId);
 
 describe("defensive and keeper aggregation", () => {
+  it("counts converted penalties during play but excludes shootout kicks", () => {
+    expect(rowFor([2, 4, 5, 6].map(period => ev({ period, event_type: "penalty_scored" })))?.goals).toBe(2);
+  });
   it("counts tackles under the live event type", () => {
     expect(rowFor([ev({ event_type: "tackle" })])?.tackles).toBe(1);
   });
