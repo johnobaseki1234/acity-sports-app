@@ -1265,10 +1265,10 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   })();
 
   // Football routes goals through the Shot funnel, so `goal` gets no button of
-  // its own — but own goals and penalties still do, since neither begins with
-  // an open-play shot the scorer would have tapped.
+  // its own. Own goals are chosen from that same goal flow: the scorer selects
+  // the responsible player and the ledger flip credits the opponent.
   const scoreEventTypes = sportEventTypes.filter(
-    (e) => e.affects_score && !(sport.slug === "football" && e.type === "goal")
+    (e) => e.affects_score && !(sport.slug === "football" && (e.type === "goal" || e.type === "own_goal"))
   );
   const systemEventTypes = ["half_start","half_end","match_end","quarter_start","quarter_end","set_start","set_end"];
   // Rapid micro-events get their own HUD strip instead of the generic grid.

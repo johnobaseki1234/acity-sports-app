@@ -38,8 +38,13 @@ export function computePeriodScores({
     const row = scores.get(period);
     if (!row) continue;
 
-    if (event.team_id === homeTeamId) row.home += points;
-    else if (event.team_id === awayTeamId) row.away += points;
+    const isHome = event.team_id === homeTeamId;
+    const isAway = event.team_id === awayTeamId;
+    const creditsHome = event.event_type === "own_goal" ? isAway : isHome;
+    const creditsAway = event.event_type === "own_goal" ? isHome : isAway;
+
+    if (creditsHome) row.home += points;
+    else if (creditsAway) row.away += points;
   }
 
   return [...scores.entries()]

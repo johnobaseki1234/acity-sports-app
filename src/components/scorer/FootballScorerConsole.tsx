@@ -24,6 +24,7 @@ export function FootballScorerConsole(props: ScorerProps) {
   // Which shootout kick is awaiting its taker. Local to the console because
   // it's transient picker state, not part of the match ledger.
   const [pendingKick, setPendingKick] = useState<{ side: ShootoutSide; scored: boolean } | null>(null);
+  const [pendingGoalChoice, setPendingGoalChoice] = useState<{ teamId: string; side: "home" | "away" } | null>(null);
 
   return (
     <div className="min-h-screen bg-fenrix-charcoal flex flex-col">
@@ -383,11 +384,11 @@ export function FootballScorerConsole(props: ScorerProps) {
                       e.setShotWasSaved(false);
                       // The shooter picker routes `goal` straight on to the
                       // assist picker, exactly as the old Goal button did.
-                      if (et) e.setPending({ eventType: et, teamId, side });
+                      if (et) setPendingGoalChoice({ teamId, side });
                     }}
                   >
                     <span className="text-lg font-black">GOAL</span>
-                    <span className="block text-xs font-medium opacity-75 mt-0.5">Then pick scorer + assist</span>
+                    <span className="block text-xs font-medium opacity-75 mt-0.5">Normal goal or own goal</span>
                   </PickerOption>
                   <PickerOption onClick={() => e.setPendingShot({ ...e.pendingShot!, stage: "stop" })}>
                     <span className="text-lg font-black">No Goal</span>
@@ -436,6 +437,35 @@ export function FootballScorerConsole(props: ScorerProps) {
                   </PickerOption>
                 </>
               )}
+            </PickerShell>
+          )}
+
+          {pendingGoalChoice && (
+            <PickerShell
+              title="Goal type"
+              onCancel={() => setPendingGoalChoice(null)}
+            >
+              <PickerOption
+                tone="make"
+                onClick={() => {
+                  const et = e.sportEventTypes.find((ev) => ev.type === "goal");
+                  if (et) e.setPending({ eventType: et, teamId: pendingGoalChoice.teamId, side: pendingGoalChoice.side });
+                  setPendingGoalChoice(null);
+                }}
+              >
+                <span className="text-lg font-black">Normal Goal</span>
+                <span className="block text-xs font-medium opacity-75 mt-0.5">Pick scorer, then assist</span>
+              </PickerOption>
+              <PickerOption
+                onClick={() => {
+                  const et = e.sportEventTypes.find((ev) => ev.type === "own_goal");
+                  if (et) e.setPending({ eventType: et, teamId: pendingGoalChoice.teamId, side: pendingGoalChoice.side });
+                  setPendingGoalChoice(null);
+                }}
+              >
+                <span className="text-lg font-black">Own Goal</span>
+                <span className="block text-xs font-medium text-gray-300 mt-0.5">Pick responsible player; opponent is credited</span>
+              </PickerOption>
             </PickerShell>
           )}
 
