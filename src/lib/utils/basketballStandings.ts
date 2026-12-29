@@ -1,3 +1,4 @@
+import { resultForTeam } from "./matchResult";
 import type { Match, Standing, Team } from "@/lib/supabase/types";
 
 export type BasketballRow = Standing & {
@@ -35,10 +36,8 @@ export function enrichBasketballStandings(
 
     let streak: BasketballRow["streak"] = null;
     for (const m of teamMatches) {
-      const isHome = m.home_team_id === row.team_id;
-      const us = isHome ? m.home_score : m.away_score;
-      const them = isHome ? m.away_score : m.home_score;
-      const result: "W" | "L" = us > them ? "W" : "L";
+      const result = resultForTeam(m, row.team_id);
+      if (result === "D") break;
       if (!streak) {
         streak = { result, count: 1 };
       } else if (streak.result === result) {

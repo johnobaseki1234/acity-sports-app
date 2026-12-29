@@ -15,6 +15,7 @@
 - [x] 04 Paginate the competition leaderboard and surface failures
 - [x] 04 Repair player history reads and page rating data
 - [x] 04 Page active calendar and sport fixtures with stable kickoff ordering. Verified 1,001 synthetic matches, later-page failure, 281 tests, production build and local Chrome calendar, football and basketball pages. Branch only.
+- [x] 04 Align match headers and standings, page the table and separate cup, friendly and playoff results. Verified local basketball table, football championship card and match view. 284 tests passed on rerun.
 - [ ] 04 Check other multi-match queries for truncation
 - [ ] 05 Finalization, notifications and progression (High, database)
 - [x] 06 Restrict login redirects, analytics entry points, referrers and offline storage
@@ -23,6 +24,9 @@
 - [ ] 07 Verify live policies, grants, functions, admin MFA and Vercel deployment identity. Next step — owner reviews [metadata inventory](docs/p0-07-inventory.sql) and confirms production branch and commit. No fixes applied.
 - [ ] 08 Durable offline replay and volleyball confirmation (High)
 - [ ] 09 Atomic destructive operations and recovery checks (High, database)
+
+## Next season reminder
+- Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing and fouls deferred by owner.
 
 ## P1
 - [ ] Football fouls

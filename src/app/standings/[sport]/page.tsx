@@ -1,3 +1,4 @@
+import { leagueActivity, leagueResults } from "@/lib/standings/leagueResults";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -7,16 +8,16 @@ import { enrichBasketballStandings } from "@/lib/utils/basketballStandings";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { LeagueTags } from "@/components/home/LeagueTags";
 import { BasketballStandingsTable, TeamCell } from "@/components/standings/BasketballStandingsTable";
-import { getActiveSeasons, isSeasonLive } from "@/lib/utils/leagues";
+import { getActiveSeasons } from "@/lib/utils/leagues";
 import { BasketballSeriesBracket } from "@/components/tournaments/BasketballSeriesBracket";
 import { CompetitionStages } from "@/components/tournaments/CompetitionStages";
 import { ChampionshipSeriesCard } from "@/components/tournaments/ChampionshipSeriesCard";
 import { fetchSeasonSeries, isSingleSeriesSeason } from "@/lib/series/fetchSeries";
 import { zonesFor, zoneAt, isZoneBoundary } from "@/lib/standings/qualification";
-import { matchStage, seasonCupStages } from "@/lib/competitions/labels";
+import { seasonCupStages } from "@/lib/competitions/labels";
 import { resultForTeam } from "@/lib/utils/matchResult";
 import { Trophy, Swords, ArrowRight } from "lucide-react";
-import type { Match, PlayoffSeries, Season, Sport, Team } from "@/lib/supabase/types";
+import type { Match, PlayoffSeries, Season, Sport } from "@/lib/supabase/types";
 
 // Public league table, identical for every visitor and changing only when a
 // match finishes — cache it and revalidate at most once a minute rather than
@@ -36,13 +37,6 @@ function computeForm(teamId: string, matches: Match[]): FormResult[] {
     .slice(-5)
     .map((m) => resultForTeam(m, teamId));
 }
-
-const MATCH_SELECT = `
-  *,
-  home_team:teams!matches_home_team_id_fkey(*),
-  away_team:teams!matches_away_team_id_fkey(*),
-  season:seasons(*, sport:sports(*))
-`;
 
 export async function generateMetadata({ params }: { params: Promise<{ sport: string }> }): Promise<Metadata> {
   const { sport: sportSlug } = await params;
@@ -64,13 +58,14 @@ export default async function StandingsPage({
   const [{ sport: sportSlug }, { season: requestedSeasonId }] = await Promise.all([params, searchParams]);
   const supabase = createPublicClient();
 
-  const [{ data: sport }, allSeasons] = await Promise.all([
-    supabase.from("sports").select("*").eq("slug", sportSlug).single(),
-    getActiveSeasons(supabase),
+  const [{ data: sport, error: sportError }, allSeasons] = await Promise.all([
+    supabase.from("sports").select("*").eq("slug", sportSlug).maybeSingle(),
+    getActiveSeasons(supabase, { throwOnError: true }),
   ]);
 
   // Unknown sport slug → route to the primary active sport table rather than
   // rendering a dead "not configured" module.
+  if (sportError) throw new Error("Could not load standings sport.");
   if (!sport) {
     const primary =
       allSeasons.find((s) => s.sport?.slug)?.sport?.slug ?? "basketball";
@@ -87,18 +82,8 @@ export default async function StandingsPage({
     );
   }
 
-  // A sport can have several concurrently-active seasons (e.g. a main league +
-  // a cup). `.single()` errors on >1 row, which is what surfaced as a false
-  // "No active season yet". Fetch them all and pick the one with real activity.
-  const { data: activeSeasonsRaw } = await supabase
-    .from("seasons")
-    .select("*, sport:sports(*)")
-    .eq("sport_id", sport.id)
-    .eq("is_active", true)
-    .order("start_date", { ascending: false });
-
-  // Cup / Super-Cup child seasons are tournaments — never a standings "league".
-  const activeSeasons = ((activeSeasonsRaw ?? []) as Season[]).filter(isSeasonLive).filter((s) => !s.is_tournament);
+  const activeSeasons = allSeasons.filter(s => s.sport_id === sport.id)
+    .sort((a, b) => (b.start_date ?? "").localeCompare(a.start_date ?? ""));
 
   if (activeSeasons.length === 0) {
     return (
@@ -109,48 +94,15 @@ export default async function StandingsPage({
     );
   }
 
-  // A league tag always passes its own season id — honor it directly so two
-  // same-sport leagues (e.g. ACBL and ABL) never get conflated. Only fall
-  // back to the "most finished matches" guess when no specific league was
-  // requested (e.g. a bare /standings/basketball link).
-  let season = activeSeasons.find((s) => s.id === requestedSeasonId);
+  let season = activeSeasons.find(s => s.id === requestedSeasonId);
   if (!season) {
-    season = activeSeasons[0];
-    if (activeSeasons.length > 1) {
-      const { data: seasonMatches } = await supabase
-        .from("matches")
-        .select("season_id, status")
-        .in("season_id", activeSeasons.map((s) => s.id))
-        .eq("status", "finished");
-      const finishedBySeason = new Map<string, number>();
-      for (const m of seasonMatches ?? []) {
-        finishedBySeason.set(m.season_id, (finishedBySeason.get(m.season_id) ?? 0) + 1);
-      }
-      season =
-        [...activeSeasons].sort(
-          (a, b) => (finishedBySeason.get(b.id) ?? 0) - (finishedBySeason.get(a.id) ?? 0)
-        )[0] ?? activeSeasons[0];
-    }
+    const counts = activeSeasons.length > 1
+      ? await Promise.all(activeSeasons.map(s => leagueActivity(supabase, s.id)))
+      : [0];
+    season = activeSeasons[counts.indexOf(Math.max(...counts))];
   }
 
-  const [{ data: seasonTeams }, { data: matches }] = await Promise.all([
-    supabase
-      .from("season_teams")
-      .select("team:teams(*)")
-      .eq("season_id", season.id),
-    supabase
-      .from("matches")
-      .select(MATCH_SELECT)
-      .eq("season_id", season.id)
-      // Friendlies live in their own container seasons and can't reach here,
-      // but standings integrity gets an explicit guard regardless.
-      .neq("match_type", "friendly")
-      // Basketball playoff series games are post-season, not regular season —
-      // exclude them from the standings table (no-op for other sports, which
-      // never set playoff_series_id).
-      .is("playoff_series_id", null)
-      .order("scheduled_at", { ascending: true }),
-  ]);
+  const { teams, results: leagueMatches, matches: seasonMatches } = await leagueResults(supabase, season.id);
 
   // Series-based competitions (phase-bb engine). Basketball uses it for
   // best-of-N playoff rounds; football uses it for a head-to-head championship
@@ -160,15 +112,6 @@ export default async function StandingsPage({
   // A two-team competition decided by one series reads as a championship card,
   // not a bracket.
   const championshipSeries = isSingleSeriesSeason(playoffSeries) ? playoffSeries[0] : null;
-
-  const teams = (seasonTeams ?? [])
-    .map((row) => row.team)
-    .filter(Boolean) as unknown as Team[];
-
-  // Cup-stage matches (Agha Cup, Super Cup, FA Cup, Champions League) live in
-  // this same season now (phase-bt) — never let them into the league table.
-  const seasonMatches = (matches ?? []) as Match[];
-  const leagueMatches = seasonMatches.filter((m) => matchStage(m) === "league");
 
   const table = computeStandings({
     teams,

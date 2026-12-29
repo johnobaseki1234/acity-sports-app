@@ -1,3 +1,4 @@
+import { leagueResults } from "@/lib/standings/leagueResults";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
 import { createPublicClient } from "@/lib/supabase/public";
@@ -6,7 +7,7 @@ import { LiveMatchView } from "@/components/matches/LiveMatchView";
 import { computeStandings } from "@/lib/utils/standings";
 import { formatMatchScoreline } from "@/lib/utils/matchResult";
 import { roundLabel } from "@/lib/tournaments/bracket";
-import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport, Team } from "@/lib/supabase/types";
+import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport } from "@/lib/supabase/types";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
@@ -71,26 +72,23 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
   let standings:
     | Record<string, { wins: number; losses: number; rank: number; draws?: number; points?: number }>
     | null = null;
-  if (sportSlug === "basketball" || sportSlug === "football") {
-    const [{ data: seasonTeams }, { data: seasonMatches }] = await Promise.all([
-      supabase.from("season_teams").select("team:teams(*)").eq("season_id", match.season_id),
-      supabase
-        .from("matches")
-        .select("id, season_id, home_team_id, away_team_id, status, home_score, away_score, home_shootout_score, away_shootout_score")
-        .eq("season_id", match.season_id),
-    ]);
-    const teams = (seasonTeams ?? []).map((row) => row.team).filter(Boolean) as unknown as Team[];
-    const table = computeStandings({
-      teams,
-      matches: (seasonMatches ?? []) as Match[],
-      season: match.season,
-    });
-    standings = Object.fromEntries(
-      table.map((row, index) => [
-        row.team_id,
-        { wins: row.won, losses: row.lost, rank: index + 1, draws: row.drawn, points: row.points },
-      ])
-    );
+  if (!match.season.is_tournament && (sportSlug === "basketball" || sportSlug === "football")) {
+    // An unavailable table must never take down live scoring or show invented records.
+    const data = await leagueResults(supabase, match.season_id).catch(() => null);
+    if (data) {
+      const table = computeStandings({
+        teams: data.teams,
+        matches: data.results,
+        season: match.season,
+        sportSlug,
+      });
+      standings = Object.fromEntries(
+        table.map((row, index) => [
+          row.team_id,
+          { wins: row.won, losses: row.lost, rank: index + 1, draws: row.drawn, points: row.points },
+        ])
+      );
+    }
   }
 
   // Knockout context: if this fixture is a bracket tie, resolve its round name
