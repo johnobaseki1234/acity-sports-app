@@ -3,7 +3,7 @@ import { createPublicClient } from "@/lib/supabase/public";
 import { CalendarDays } from "lucide-react";
 import { FixturesCalendar } from "@/components/fixtures/FixturesCalendar";
 import { getActiveSeasons } from "@/lib/utils/leagues";
-import type { Match } from "@/lib/supabase/types";
+import { loadFixtures } from "@/lib/match/loadFixtures";
 
 // Fixtures are identical for every visitor and change on the order of minutes,
 // so serve a statically-rendered page and refresh it at most once a minute
@@ -16,22 +16,10 @@ export const metadata: Metadata = {
   description: "The full schedule of upcoming and past fixtures across every active Fenrix sport.",
 };
 
-const MATCH_SELECT = `
-  *,
-  home_team:teams!matches_home_team_id_fkey(*),
-  away_team:teams!matches_away_team_id_fkey(*),
-  season:seasons(*, sport:sports(*))
-`;
-
 export default async function FixturesPage() {
   const supabase = createPublicClient();
-  const [{ data }, seasons] = await Promise.all([
-    supabase.from("matches").select(MATCH_SELECT).order("scheduled_at", { ascending: true }),
-    // Tournament games belong in the calendar too — only standings/league picker hide them.
-    getActiveSeasons(supabase, { includeTournaments: true }),
-  ]);
-
-  const allMatches = (data ?? []) as Match[];
+  const seasons = await getActiveSeasons(supabase, { includeTournaments: true, throwOnError: true });
+  const allMatches = await loadFixtures(supabase, seasons.map(s => s.id));
 
   return (
     <div className="space-y-5">

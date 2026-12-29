@@ -5,16 +5,10 @@ import { createPublicClient } from "@/lib/supabase/public";
 import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/match";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { LeagueTags } from "@/components/home/LeagueTags";
-import { getActiveSeasons, isSeasonLive } from "@/lib/utils/leagues";
+import { getActiveSeasons } from "@/lib/utils/leagues";
 import { formatMatchScoreline, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 import type { Match, Season, Sport, Team } from "@/lib/supabase/types";
-
-const MATCH_SELECT = `
-  *,
-  home_team:teams!matches_home_team_id_fkey(*),
-  away_team:teams!matches_away_team_id_fkey(*),
-  season:seasons(*, sport:sports(*))
-`;
+import { loadFixtures } from "@/lib/match/loadFixtures";
 
 const STATUS_FILTERS = [
   { label: "All",      value: "all" },
@@ -44,12 +38,13 @@ export default async function FixturesPage({
   const requestedSeasonId = filters.season;
   const supabase = await createClient();
 
-  const [{ data: sport }, allSeasons] = await Promise.all([
-    supabase.from("sports").select("*").eq("slug", sportSlug).single(),
+  const [{ data: sport, error: sportError }, allSeasons] = await Promise.all([
+    supabase.from("sports").select("*").eq("slug", sportSlug).maybeSingle(),
     // Tournament games still show up in Fixtures — only the league picker/standings hide them.
-    getActiveSeasons(supabase, { includeTournaments: true }),
+    getActiveSeasons(supabase, { includeTournaments: true, throwOnError: true }),
   ]);
 
+  if (sportError) throw new Error("Could not load fixture sport.");
   if (!sport) {
     return (
       <div className="space-y-5">
@@ -61,14 +56,9 @@ export default async function FixturesPage({
     );
   }
 
-  const { data: activeSeasonsRaw } = await supabase
-    .from("seasons")
-    .select("*, sport:sports(*)")
-    .eq("sport_id", sport.id)
-    .eq("is_active", true)
-    .order("start_date", { ascending: false });
-
-  const activeSeasons = ((activeSeasonsRaw ?? []) as Season[]).filter(isSeasonLive);
+  const activeSeasons = allSeasons
+    .filter(s => s.sport_id === sport.id)
+    .sort((a, b) => (b.start_date ?? "").localeCompare(a.start_date ?? ""));
 
   if (activeSeasons.length === 0) {
     return (
@@ -84,24 +74,21 @@ export default async function FixturesPage({
   // recently started league when no specific one was requested.
   const season = activeSeasons.find((s) => s.id === requestedSeasonId) ?? activeSeasons[0];
 
-  const [{ data: seasonTeams }, { data: matches }] = await Promise.all([
+  const [{ data: seasonTeams, error: teamsError }, matches] = await Promise.all([
     supabase
       .from("season_teams")
       .select("team:teams(*)")
       .eq("season_id", season.id),
-    supabase
-      .from("matches")
-      .select(MATCH_SELECT)
-      .eq("season_id", season.id)
-      .order("scheduled_at", { ascending: false }),
+    loadFixtures(supabase, [season.id], false),
   ]);
 
+  if (teamsError) throw new Error("Could not load fixture teams.");
   const teams = (seasonTeams ?? []).map((row) => row.team).filter(Boolean) as unknown as Team[];
 
   const selectedStatus = filters.status ?? "all";
   const selectedTeam = filters.team ?? "all";
 
-  const filteredMatches = ((matches ?? []) as Match[]).filter((match) => {
+  const filteredMatches = matches.filter((match) => {
     const statusOk =
       selectedStatus === "all" ||
       (selectedStatus === "live"

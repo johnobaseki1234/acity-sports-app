@@ -51,13 +51,14 @@ export function formatTournamentDateRange(startDate: string, endDate: string): s
 
 export async function getActiveSeasons(
   supabase: SupabaseClient,
-  opts?: { includeTournaments?: boolean }
+  opts?: { includeTournaments?: boolean; throwOnError?: boolean }
 ): Promise<Season[]> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("seasons")
     .select("*, sport:sports(*), school:schools(*)")
     .eq("is_active", true)
     .order("name");
+  if (error && opts?.throwOnError) throw new Error("Could not load active seasons.");
   const live = ((data ?? []) as Season[]).filter(isSeasonLive);
   return opts?.includeTournaments ? live : live.filter((s) => !s.is_tournament);
 }

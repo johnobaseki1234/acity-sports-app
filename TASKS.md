@@ -3,7 +3,8 @@
 ## Handoff
 - Done — Eight-a-side editors, leaderboard and profile fixes, login and cache protections, and dependency updates. Production build passed, 276 tests passed and npm audit reported zero vulnerabilities.
 - Done — Local production browser check after updates covered football Match Stats, admin login redirect and leaderboard. Build and 278 tests passed.
-- Next step — Verify the Vercel target and branch preview before publishing. Leave live records unchanged.
+- Released — f445736 on both production domains. Verified the same deployment ID, football Match Stats, leaderboard and admin redirect on both. The release preview used the live database with read-only tests and no persistent preview environment settings.
+- Next step — Continue checking large match queries in standings and team pages. Keep subsequent work separate from the approved release.
 
 ## P0
 - [x] 01 Dependency security updates
@@ -13,6 +14,7 @@
 - [ ] 03 Reconcile historical own goals, recap totals and database shootout scoring (official records and database review required)
 - [x] 04 Paginate the competition leaderboard and surface failures
 - [x] 04 Repair player history reads and page rating data
+- [x] 04 Page active calendar and sport fixtures with stable kickoff ordering. Verified 1,001 synthetic matches, later-page failure, 281 tests, production build and local Chrome calendar, football and basketball pages. Branch only.
 - [ ] 04 Check other multi-match queries for truncation
 - [ ] 05 Finalization, notifications and progression (High, database)
 - [x] 06 Restrict login redirects, analytics entry points, referrers and offline storage
@@ -40,5 +42,6 @@
 - [ ] Migration inventory, docs and unused modules
 
 ## Shipping
-- [ ] Push reviewed commits, verify preview isolation and test preview
-- [ ] Obtain approval before production
+- [x] Push f445736, confirm the release preview shares production data and test read-only
+- [x] Obtain approval and publish f445736. Both production domains now follow the same project.
+- [ ] Use an isolated preview database before any future write tests. Obtain separate approval before the next production release.
