@@ -185,6 +185,9 @@ export function BoxScore({
       <div className="space-y-4">
         <FootballTeamGrid teamName={homeTeam?.name ?? "Home"} teamSlug={homeTeam?.slug} rows={homeFootballRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
         <FootballTeamGrid teamName={awayTeam?.name ?? "Away"} teamSlug={awayTeam?.slug} rows={awayFootballRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
+        <p className="px-4 text-xs text-zinc-400">
+          Goals and shots include extra time and exclude penalty shootouts.
+        </p>
       </div>
     );
   }

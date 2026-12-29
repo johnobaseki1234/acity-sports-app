@@ -1,5 +1,6 @@
 import type { MatchEvent, Sport } from "@/lib/supabase/types";
 import { ZONE_COUNT } from "@/lib/utils/courtZones";
+import { isShootoutKick } from "@/lib/football/matchPhases";
 
 export type SingleGameStats = {
   score: number;
@@ -89,6 +90,7 @@ export function computeSingleGameStats(
 
   for (const ev of events) {
     if (ev.voided_at) continue; // voided ledger rows never count
+    if (sport.slug === "football" && isShootoutKick(ev)) continue;
     if (ev.assist_player_id === playerId) stats.assists++;
     if (ev.player_id !== playerId) continue;
 

@@ -2,14 +2,15 @@
 
 ## Handoff
 - Done — Eight-a-side editors, leaderboard and profile fixes, login and cache protections, and dependency updates. Production build passed, 276 tests passed and npm audit reported zero vulnerabilities.
-- Not done — Browser smoke check after dependency updates, remaining unchecked work below, preview and production.
-- Next step — Smoke-test the updated build locally, then resume P0 shootout accounting. Leave live records unchanged pending approval.
+- Done — Local production browser check after updates covered football Match Stats, admin login redirect and leaderboard. Build and 278 tests passed.
+- Next step — Verify the Vercel target and branch preview before publishing. Leave live records unchanged.
 
 ## P0
 - [x] 01 Dependency security updates
 - [x] 02 Eight-a-side editors, season creation, rollover and test fixtures
 - [ ] 02 Verify database validation and correct season metadata (High, live approval required)
-- [ ] 03 Reconcile own goals and shootouts (official records and database review required)
+- [x] 03 Exclude shootout penalties from player goals and shots while retaining extra time and discipline. Add a Match Stats explanation.
+- [ ] 03 Reconcile historical own goals, recap totals and database shootout scoring (official records and database review required)
 - [x] 04 Paginate the competition leaderboard and surface failures
 - [x] 04 Repair player history reads and page rating data
 - [ ] 04 Check other multi-match queries for truncation

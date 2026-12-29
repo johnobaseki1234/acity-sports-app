@@ -33,6 +33,20 @@ const ev = (over: Partial<MatchEvent>): MatchEvent =>
 const stats = (events: MatchEvent[]) => computeSingleGameStats("p1", events, football);
 
 describe("shots", () => {
+  it("keeps extra-time penalties but separates shootout kicks from match stats", () => {
+    const extraTime = ev({ event_type: "penalty_scored", period: 4 });
+    expect(stats([
+      extraTime,
+      ev({ event_type: "penalty_scored", period: 5, assist_player_id: "p1" }),
+      ev({ event_type: "penalty_miss", period: 5 }),
+      ev({ event_type: "penalty_missed", period: 6 }),
+    ])).toEqual({ ...EMPTY_GAME_STATS, score: 1, shots: 1, shotsOnTarget: 1 });
+  });
+
+  it("retains disciplinary events during the shootout", () => {
+    expect(stats([ev({ event_type: "yellow_card", period: 5 })]).yellowCards).toBe(1);
+  });
+
   it("counts a goal as a shot and a shot on target", () => {
     const s = stats([ev({ event_type: "goal" })]);
     expect(s.score).toBe(1);

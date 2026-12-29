@@ -28,6 +28,11 @@ export const FOOTBALL_SHOOTOUT_PERIOD = 5;
 const SHOOTOUT_SCORED = "penalty_scored";
 const SHOOTOUT_MISSED = new Set(["penalty_miss", "penalty_missed"]);
 
+export function isShootoutKick(event: Pick<MatchEvent, "period" | "event_type">): boolean {
+  return (event.period ?? 1) >= FOOTBALL_SHOOTOUT_PERIOD &&
+    (event.event_type === SHOOTOUT_SCORED || SHOOTOUT_MISSED.has(event.event_type));
+}
+
 export type ShootoutKick = {
   id: string;
   scored: boolean;
@@ -72,11 +77,7 @@ export function buildShootout(
   homeTeamId: string,
   awayTeamId: string
 ): Shootout | null {
-  const kicks = activeSorted(events).filter(
-    (e) =>
-      (e.period ?? 1) >= FOOTBALL_SHOOTOUT_PERIOD &&
-      (e.event_type === SHOOTOUT_SCORED || SHOOTOUT_MISSED.has(e.event_type))
-  );
+  const kicks = activeSorted(events).filter(isShootoutKick);
   if (kicks.length === 0) return null;
 
   const home: ShootoutKick[] = [];
