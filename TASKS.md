@@ -16,7 +16,8 @@
 - [ ] 05 Finalization, notifications and progression (High, database)
 - [x] 06 Restrict login redirects, analytics entry points, referrers and offline storage
 - [ ] 06 Verify provider logs and historical link handling with owner
-- [ ] 07 Deployed RLS, storage, role checks and account review (High, Supabase access needed)
+- [x] 07 [Read-only review](docs/P0-07.md) of role checks, account aggregates, public visibility and bucket settings. Proposed SQL saved only.
+- [ ] 07 Verify live policies, grants, functions, admin MFA and Vercel deployment identity. Next step — owner reviews [metadata inventory](docs/p0-07-inventory.sql) and confirms production branch and commit. No fixes applied.
 - [ ] 08 Durable offline replay and volleyball confirmation (High)
 - [ ] 09 Atomic destructive operations and recovery checks (High, database)
 
