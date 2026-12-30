@@ -50,6 +50,7 @@
 - [ ] Competition and roster readiness
 - [x] Use Ghana time for match, bracket, series and cup scheduling. Build and 297 tests passed. Chrome tested MatchForm with simulated saves from Los Angeles and Tokyo. Other scheduling panels still need a pilot rehearsal.
 - [ ] Errors and retry states
+- [x] Home news and recaps now track each source separately, keep existing cards during a failed read and let visitors retry the same page.
 - [ ] Ask the owner about scoreboard UI changes after their trial.
 - [ ] Narrow header and resilient smoke tests
 - [ ] Pilot operations and rehearsal

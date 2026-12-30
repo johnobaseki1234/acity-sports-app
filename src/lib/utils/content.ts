@@ -38,21 +38,23 @@ export const NEWS_PAGE_SIZE = 6;
  * types share the timeline so admin flyers, announcements and recaps interleave.
  * RLS already restricts anonymous reads to active + published + unexpired rows.
  */
+type NewsOffsets = { posts: number; matches: number };
+export type NewsPage = { items: SiteContent[]; next: NewsOffsets | null };
+
 export async function getNewsFeed(
   supabase: SupabaseClient,
-  page = 0,
+  offsets: NewsOffsets = { posts: 0, matches: 0 },
   size = NEWS_PAGE_SIZE
-): Promise<SiteContent[]> {
-  const from = page * size;
-  const to = from + size - 1;
-
-  const [{ data: contentRows }, { data: finishedMatches }] = await Promise.all([
+): Promise<NewsPage> {
+  // Fetch one extra row per source to distinguish a full last page from more results.
+  const [{ data: contentRows, error: postsError }, { data: finishedMatches, error: matchesError }] = await Promise.all([
     supabase
       .from("site_content")
       .select("*")
       .in("type", NEWS_TYPES)
       .order("published_at", { ascending: false })
-      .range(from, to),
+      .order("id", { ascending: false })
+      .range(offsets.posts, offsets.posts + size),
     supabase
       .from("matches")
       .select(`
@@ -63,9 +65,11 @@ export async function getNewsFeed(
       `)
       .eq("status", "finished")
       .order("scheduled_at", { ascending: false })
-      .range(from, to),
+      .order("id", { ascending: false })
+      .range(offsets.matches, offsets.matches + size),
   ]);
 
+  if (postsError || matchesError) throw new Error("News unavailable");
   const siteItems = (contentRows ?? []) as SiteContent[];
 
   type FinishedMatchRow = {
@@ -109,15 +113,16 @@ export async function getNewsFeed(
   });
 
   const combined = [...siteItems, ...matchRecapItems];
-  const seen = new Set<string>();
-  const unique = combined.filter((item) => {
-    if (seen.has(item.id)) return false;
-    seen.add(item.id);
-    return true;
-  });
-
-  unique.sort((a, b) => new Date(b.published_at).getTime() - new Date(a.published_at).getTime());
-  return unique.slice(0, size);
+  combined.sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
+  const items = combined.slice(0, size);
+  // Only advance each source by the rows actually shown in this merged page.
+  const posts = items.filter(item => siteItems.includes(item)).length;
+  return {
+    items,
+    next: combined.length > size
+      ? { posts: offsets.posts + posts, matches: offsets.matches + items.length - posts }
+      : null,
+  };
 }
 
 /**
@@ -128,6 +133,6 @@ export async function getNewsFeed(
  */
 export const getCachedHomeNewsFeed = unstable_cache(
   () => getNewsFeed(createPublicClient()),
-  ["home-news-feed-fenrix"],
+  ["home-news-feed-merged-v2"],
   { revalidate: 60 }
 );

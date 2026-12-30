@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Megaphone, Newspaper, Star, Clock, ArrowRight, Loader2, Newspaper as FeedIcon } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
-import { getNewsFeed, NEWS_PAGE_SIZE } from "@/lib/utils/content";
+import { getNewsFeed, type NewsPage } from "@/lib/utils/content";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import { cloudinaryUrl } from "@/lib/cloudinary/image";
 import { linkifyEntities, type EntityLink } from "@/lib/utils/entityLinks";
@@ -33,30 +33,35 @@ function formatExact(iso: string): string {
  * over the first page; an IntersectionObserver sentinel fetches the next range
  * as the reader nears the bottom. Every card leads with a square image window.
  */
-export function NewsFeed({ initial, directory = [] }: { initial: SiteContent[]; directory?: EntityLink[] }) {
+export function NewsFeed({ initial, directory = [] }: { initial: NewsPage | null; directory?: EntityLink[] }) {
   const supabase = useMemo(() => createClient(), []);
-  const [items, setItems] = useState<SiteContent[]>(initial);
-  const [nextPage, setNextPage] = useState(1);
-  const [done, setDone] = useState(initial.length < NEWS_PAGE_SIZE);
-  const [loading, setLoading] = useState(false);
+  const [items, setItems] = useState(initial?.items ?? []);
+  const [next, setNext] = useState(initial ? initial.next : { posts: 0, matches: 0 });
+  const [failed, setFailed] = useState(initial === null);
+  const busy = useRef(false);
   const sentinel = useRef<HTMLDivElement | null>(null);
 
   const loadMore = useCallback(async () => {
-    if (loading || done) return;
-    setLoading(true);
-    const rows = await getNewsFeed(supabase, nextPage, NEWS_PAGE_SIZE);
-    setItems((prev) => {
-      const seen = new Set(prev.map((i) => i.id));
-      return [...prev, ...rows.filter((r) => !seen.has(r.id))];
-    });
-    if (rows.length < NEWS_PAGE_SIZE) setDone(true);
-    setNextPage((p) => p + 1);
-    setLoading(false);
-  }, [loading, done, nextPage, supabase]);
+    if (busy.current || !next) return;
+    busy.current = true;
+    setFailed(false);
+    try {
+      const page = await getNewsFeed(supabase, next);
+      setItems(prev => {
+        const seen = new Set(prev.map(item => item.id));
+        return [...prev, ...page.items.filter(item => !seen.has(item.id))];
+      });
+      setNext(page.next);
+    } catch {
+      setFailed(true);
+    } finally {
+      busy.current = false;
+    }
+  }, [next, supabase]);
 
   useEffect(() => {
     const el = sentinel.current;
-    if (!el || done) return;
+    if (!el || failed || !next) return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) loadMore();
@@ -64,10 +69,12 @@ export function NewsFeed({ initial, directory = [] }: { initial: SiteContent[]; 
       { rootMargin: "600px 0px" }
     );
     io.observe(el);
-    return () => io.disconnect();
-  }, [loadMore, done]);
+    return () => { io.disconnect(); io.takeRecords(); };
+  }, [loadMore, failed, next]);
 
-  if (items.length === 0) return null;
+  if (items.length === 0 && !next) {
+    return initial === null ? <p role="status" className="text-sm text-zinc-400">No news yet.</p> : null;
+  }
 
   return (
     <section className="space-y-5">
@@ -84,8 +91,13 @@ export function NewsFeed({ initial, directory = [] }: { initial: SiteContent[]; 
         ))}
       </div>
 
-      {!done && (
-        <div ref={sentinel} className="flex items-center justify-center py-6 text-zinc-500">
+      {failed ? (
+        <div role="status" className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-zinc-900/70 p-4">
+          <span className="text-sm text-zinc-300">{items.length ? "Couldn’t load more news." : "Couldn’t load news."}</span>
+          <button type="button" className="fx-btn fx-btn-md fx-btn-volt shrink-0" onClick={loadMore}>Try again</button>
+        </div>
+      ) : next && (
+        <div ref={sentinel} role="status" aria-label="Loading news" className="flex items-center justify-center py-6 text-zinc-500">
           <Loader2 className="h-5 w-5 animate-spin" />
         </div>
       )}

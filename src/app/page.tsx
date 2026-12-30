@@ -46,7 +46,7 @@ export default async function HomePage() {
   const supabase = await createClient();
   const [board, news, { data: settingsRaw }] = await Promise.all([
     getTodayBoard(supabase),
-    getCachedHomeNewsFeed(),
+    getCachedHomeNewsFeed().catch(() => null),
     supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
   ]);
   const { matches, liveCount, todayCount } = board;
@@ -143,7 +143,7 @@ export default async function HomePage() {
       )}
 
       {/* No live/today games, but there's still content below */}
-      {matches.length === 0 && news.length > 0 && (
+      {matches.length === 0 && news && news.items.length > 0 && (
         <Link
           href="/fixtures"
           className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-zinc-900/70 px-4 py-3 hover:border-fenrix-volt/40 transition-colors"
@@ -160,7 +160,7 @@ export default async function HomePage() {
       {/* Infinite news stream — flyers, announcements, recaps */}
       <NewsFeed initial={news} directory={directory} />
 
-      {matches.length === 0 && news.length === 0 && (
+      {matches.length === 0 && news && news.items.length === 0 && (
         <EmptyState
           Icon={CalendarX}
           title="Nothing here just yet"
