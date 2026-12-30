@@ -3,43 +3,20 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
 import { HeaderSearch } from "@/components/ui/HeaderSearch";
 import { NavigationDrawer } from "@/components/layout/NavigationDrawer";
 import { NotificationBell } from "@/components/layout/NotificationBell";
-import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
-import { createClient } from "@/lib/supabase/client";
-import { getActiveSeasons } from "@/lib/utils/leagues";
 
 const NAV = [
   { label: "Home",      href: "/",           match: (p: string) => p === "/" },
   { label: "Fixtures",  href: "/fixtures",   match: (p: string) => p.startsWith("/fixtures") },
-  { label: "Standings", href: "/standings/basketball", match: (p: string) => p.startsWith("/standings") },
+  { label: "Standings", href: "/standings", match: (p: string) => p.startsWith("/standings") },
   { label: "Stats",     href: "/leaders",    match: (p: string) => p.startsWith("/leaders") },
   { label: "Transfers", href: "/transfers",  match: (p: string) => p.startsWith("/transfers") },
 ];
 
 export default function Header() {
   const pathname = usePathname();
-  const { leagueIds } = useLeagueOfInterest();
-  const [standingsHref, setStandingsHref] = useState("/standings/basketball");
-
-  useEffect(() => {
-    if (leagueIds.length === 0) return;
-    let cancelled = false;
-    (async () => {
-      const supabase = createClient();
-      const seasons = await getActiveSeasons(supabase);
-      if (cancelled) return;
-      const preferred = seasons.find((s) => leagueIds.includes(s.id));
-      if (preferred?.sport?.slug) {
-        setStandingsHref(`/standings/${preferred.sport.slug}?season=${preferred.id}`);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [leagueIds]);
 
   if (
     pathname.startsWith("/admin") ||
@@ -75,7 +52,7 @@ export default function Header() {
           <nav className="hidden md:flex items-center gap-1">
             {NAV.map((item) => {
               const active = item.match(pathname);
-              const href = item.label === "Standings" ? standingsHref : item.href;
+              const href = item.href;
               return (
                 <Link
                   key={item.label}

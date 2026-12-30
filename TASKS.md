@@ -43,7 +43,8 @@
 - [ ] Key passes
 - [ ] Completed and incomplete passes
 - [ ] Registration, recovery and role destinations
-- [ ] Preferences, standings and season rollover
+- [x] Device preferences, standings and season rollover. Standings and Stats use the first active pick, allow browsing all leagues and prompt visitors to replace expired picks. Failed league reads can be retried.
+- [ ] Verify signed-in preference storage and cross-device sync on High before any database changes.
 - [ ] Competition and roster readiness
 - [x] Use Ghana time for match, bracket, series and cup scheduling. Build and 297 tests passed. Chrome tested MatchForm with simulated saves from Los Angeles and Tokyo. Other scheduling panels still need a pilot rehearsal.
 - [ ] Errors and retry states

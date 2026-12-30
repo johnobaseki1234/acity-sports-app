@@ -17,25 +17,35 @@ const ONBOARDING_KEY = "fenrix_onboarding_done";
  */
 export function useLeagueOfInterest() {
   const [leagueIds, setLeagueIds] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.every((id) => typeof id === "string")) {
-          setLeagueIds(parsed);
-        }
+    function read() {
+      try {
+        const parsed: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
+        setLeagueIds(Array.isArray(parsed) && parsed.every(id => typeof id === "string")
+          ? [...new Set<string>(parsed)] : []);
+      } catch {
+        setLeagueIds([]);
       }
-    } catch {
-      // Corrupt local state — fall back to defaults rather than throwing.
+      setReady(true);
     }
+    function changed(event: StorageEvent) {
+      if (event.key === STORAGE_KEY || event.key === null) read();
+    }
+    read();
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
   }, []);
 
   const saveSelection = useCallback((ids: string[]) => {
     setLeagueIds(ids);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
-    localStorage.setItem(ONBOARDING_KEY, "1");
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+      localStorage.setItem(ONBOARDING_KEY, "1");
+    } catch {
+      return false;
+    }
 
     // Best-effort cross-device sync — never blocks the local experience.
     (async () => {
@@ -48,7 +58,8 @@ export function useLeagueOfInterest() {
         onboarding_completed: true,
         updated_at: new Date().toISOString(),
       });
-    })();
+    })().catch(() => { /* The device already has the selection. */ });
+    return true;
   }, []);
 
   const toggleLeague = useCallback(
@@ -61,5 +72,5 @@ export function useLeagueOfInterest() {
     [leagueIds, saveSelection]
   );
 
-  return { leagueIds, saveSelection, toggleLeague };
+  return { leagueIds, ready, saveSelection, toggleLeague };
 }

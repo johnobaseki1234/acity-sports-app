@@ -9,7 +9,7 @@ import { RemoteImage } from "@/components/ui/RemoteImage";
 import { LeagueTags } from "@/components/home/LeagueTags";
 import { leagueTagLabel } from "@/lib/utils/leagueLabel";
 import { calculatePPG, calculateRPG, calculateAPG, calculateFGPercent } from "@/lib/stats/basketball";
-import { isSeasonLive } from "@/lib/utils/leagues";
+import { isSeasonLive, selectedLeagues } from "@/lib/utils/leagues";
 import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
 import { Trophy, Shield, Zap, Target, Star, SlidersHorizontal, Gauge, Sparkles } from "lucide-react";
 import {
@@ -64,7 +64,7 @@ function LeagueLeadersContent() {
   const supabase = createClient();
   const searchParams = useSearchParams();
   const activeLeagueId = searchParams.get("league");
-  const { leagueIds } = useLeagueOfInterest();
+  const { leagueIds, ready } = useLeagueOfInterest();
 
   const [statsData, setStatsData] = useState<StatRow[]>([]);
   const [photoMap, setPhotoMap] = useState<Record<string, string>>({});
@@ -73,6 +73,7 @@ function LeagueLeadersContent() {
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [seasonTeams, setSeasonTeams] = useState<{ season_id: string; team_id: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   /** Bumped by realtime so the boards reload themselves after a match is
    *  scored — this page fetches on the client, so a route refresh alone
    *  would never reach it. */
@@ -108,14 +109,17 @@ function LeagueLeadersContent() {
      * teams. The visible result is identical; the payload is bounded by the
      * size of the live competitions rather than by all history.
      */
+    let cancelled = false;
     async function fetchAll() {
-      const [{ data: seasonRows }, { data: seasonTeamRows }] = await Promise.all([
-        supabase.from("seasons").select("*, sport:sports(*)").eq("is_active", true),
+      const [{ data: seasonRows, error: seasonError }, { data: seasonTeamRows, error: teamError }] = await Promise.all([
+        supabase.from("seasons").select("*, sport:sports(*)").eq("is_active", true).order("name"),
         supabase.from("season_teams").select("season_id, team_id"),
       ]);
 
+      if (cancelled) return;
+      if (seasonError || teamError) throw new Error("Could not load leagues");
       // Standalone tournaments don't get a league filter chip here either.
-      const liveSeasons = ((seasonRows ?? []) as Season[]).filter(isSeasonLive).filter((s) => !s.is_tournament);
+      const liveSeasons = ((seasonRows ?? []) as Season[]).filter(isSeasonLive).filter((s) => !s.is_tournament && !s.is_friendlies);
       setSeasons(liveSeasons);
       setSeasonTeams(seasonTeamRows ?? []);
 
@@ -130,7 +134,7 @@ function LeagueLeadersContent() {
         return;
       }
 
-      const [{ data: stats }, { data: photoRows }, { data: teamRows }] = await Promise.all([
+      const [{ data: stats, error: statsError }, { data: photoRows }, { data: teamRows }] = await Promise.all([
         supabase.from("player_stats").select("*").in("team_id", inScopeTeamIds),
         supabase
           .from("players")
@@ -140,6 +144,8 @@ function LeagueLeadersContent() {
         supabase.from("teams").select("id, slug").in("id", inScopeTeamIds),
       ]);
 
+      if (cancelled) return;
+      if (statsError) throw new Error("Could not load statistics");
       if (stats) setStatsData(stats);
       if (photoRows) {
         setPhotoMap(Object.fromEntries(photoRows.filter((p) => p.photo_url).map((p) => [p.id, p.photo_url as string])));
@@ -157,11 +163,15 @@ function LeagueLeadersContent() {
         (batch) =>
           supabase.from("player_game_counts").select("player_id, games_played").in("player_id", batch)
       );
+      if (cancelled) return;
       setGameCounts(Object.fromEntries(counts.map((c) => [c.player_id, c.games_played])));
 
       setLoading(false);
     }
-    fetchAll();
+    fetchAll().then(() => { if (!cancelled) setLoadFailed(false); }).catch(() => {
+      if (!cancelled) { setLoadFailed(true); setLoading(false); }
+    });
+    return () => { cancelled = true; };
   }, [supabase, dataVersion]);
 
   // Leagues the visitor follows (onboarding picks). There is deliberately no
@@ -170,7 +180,7 @@ function LeagueLeadersContent() {
   // where an all-sports feed is genuinely useful). If nothing is followed,
   // default to the first real league instead of an aggregate.
   const followedSeasons = useMemo(
-    () => (leagueIds.length > 0 ? seasons.filter((s) => leagueIds.includes(s.id)) : []),
+    () => selectedLeagues(seasons, leagueIds),
     [seasons, leagueIds]
   );
   const defaultSeason = followedSeasons[0] ?? seasons[0] ?? null;
@@ -322,7 +332,17 @@ function LeagueLeadersContent() {
       .sort((a, b) => b.total_points - a.total_points)
       .slice(0, limit);
 
-  if (loading) return <LoadingScreen />;
+  if (loading || !ready) return <LoadingScreen />;
+  if (loadFailed) return (
+    <section className="py-16 text-center">
+      <h1 className="text-xl font-black">Stats unavailable</h1>
+      <p className="my-4 text-sm text-zinc-400">Check your connection and reload the league stats.</p>
+      <button className="fx-btn fx-btn-md fx-btn-volt" onClick={() => {
+        setLoading(true);
+        setDataVersion(n => n + 1);
+      }}>Try again</button>
+    </section>
+  );
 
   const showBasketball = activeSeason?.sport?.slug === "basketball";
   const showFootball = activeSeason?.sport?.slug === "football";

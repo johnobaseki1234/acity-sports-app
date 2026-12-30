@@ -1,49 +1,50 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Trophy } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
-import { getActiveSeasons } from "@/lib/utils/leagues";
+import { getActiveSeasons, selectedLeagues } from "@/lib/utils/leagues";
 
-/** Sends visitors straight to their followed league's standings, falling back
- *  to the first active season's sport (not a hardcoded basketball). */
 export default function StandingsRootPage() {
   const router = useRouter();
-  const { leagueIds } = useLeagueOfInterest();
+  const { leagueIds, ready } = useLeagueOfInterest();
+  const [state, setState] = useState<"loading" | "empty" | "error">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (!ready) return;
     let cancelled = false;
-    (async () => {
-      const supabase = createClient();
-      const seasons = await getActiveSeasons(supabase);
-      if (cancelled) return;
-      const preferred =
-        seasons.find((s) => leagueIds.includes(s.id)) ?? seasons[0];
-      const target = preferred?.sport?.slug
-        ? `/standings/${preferred.sport.slug}${
-            leagueIds.includes(preferred.id) ? `?season=${preferred.id}` : ""
-          }`
-        : "/standings/basketball";
-      router.replace(target);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [leagueIds, router]);
+    async function load() {
+      try {
+        const seasons = (await getActiveSeasons(createClient(), { throwOnError: true }))
+          .filter(s => s.sport?.slug);
+        if (cancelled) return;
+        const first = selectedLeagues(seasons, leagueIds)[0] ?? seasons[0];
+        if (!first) return setState("empty");
+        router.replace("/standings/" + first.sport!.slug + "?season=" + encodeURIComponent(first.id));
+      } catch {
+        if (!cancelled) setState("error");
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [ready, leagueIds, router, attempt]);
 
-  // This page always redirects on mount (to the visitor's followed league, or
-  // basketball as a default) — but that redirect only runs once JS hydrates.
-  // A crawler reading the raw HTML, or a user on a slow connection in the gap
-  // before the redirect fires, needs real content here rather than a blank
-  // page (audit fix: /standings had no <h1>).
   return (
-    <div className="min-h-screen flex items-center justify-center">
-      <h1 className="sr-only">Standings | Fenrix Sports</h1>
-      <Link href="/standings/basketball" className="text-sm text-zinc-400 hover:text-fenrix-volt">
-        View standings
-      </Link>
-    </div>
+    <section className="flex min-h-[50vh] flex-col items-center justify-center gap-4 text-center">
+      <Trophy className="h-8 w-8 text-fenrix-volt" />
+      <h1 className="text-2xl font-black">Standings</h1>
+      <p role="status" className="text-sm text-zinc-400">
+        {state === "loading" ? "Loading leagues..." : state === "empty" ? "No active leagues right now." : "Could not load leagues. Check your connection."}
+      </p>
+      {state === "error" && <button className="fx-btn fx-btn-md fx-btn-volt" onClick={() => {
+        setState("loading");
+        setAttempt(n => n + 1);
+      }}>Try again</button>}
+      {state === "empty" && <Link href="/fixtures" className="text-fenrix-volt">View fixtures</Link>}
+    </section>
   );
 }

@@ -9,9 +9,17 @@ import type { Season } from "@/lib/supabase/types";
  */
 export function isSeasonLive(season: Pick<Season, "is_active" | "end_date">): boolean {
   if (!season.is_active) return false;
-  const endOfDay = new Date(season.end_date);
-  endOfDay.setHours(23, 59, 59, 999);
-  return endOfDay >= new Date();
+  // Season dates are calendar days in Ghana, including the full last day.
+  return season.end_date?.slice(0, 10) >= new Date().toISOString().slice(0, 10);
+}
+
+/** Preserve the visitor's pick order regardless of how the query was sorted. */
+export function selectedLeagues<T extends { id: string }>(seasons: T[], ids: string[]): T[] {
+  const byId = new Map(seasons.map(s => [s.id, s]));
+  return [...new Set(ids)].flatMap(id => {
+    const season = byId.get(id);
+    return season ? [season] : [];
+  });
 }
 
 /**
@@ -60,5 +68,5 @@ export async function getActiveSeasons(
     .order("name");
   if (error && opts?.throwOnError) throw new Error("Could not load active seasons.");
   const live = ((data ?? []) as Season[]).filter(isSeasonLive);
-  return opts?.includeTournaments ? live : live.filter((s) => !s.is_tournament);
+  return opts?.includeTournaments ? live : live.filter((s) => !s.is_tournament && !s.is_friendlies);
 }

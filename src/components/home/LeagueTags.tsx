@@ -1,26 +1,19 @@
 ﻿"use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { Sparkles } from "lucide-react";
 import type { Season } from "@/lib/supabase/types";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { leagueTagLabel } from "@/lib/utils/leagueLabel";
 import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
+import { selectedLeagues } from "@/lib/utils/leagues";
 
 /**
  * The seasons a visitor actually cares about: their saved picks, or every
  * active league across every school — the wide-open public default so a
  * first-time visitor with no local preferences sees everything at once.
  */
-function interestedSeasons(seasons: Season[], leagueIds: string[]): Season[] {
-  if (leagueIds.length > 0) {
-    const byId = new Set(leagueIds);
-    const picked = seasons.filter((s) => byId.has(s.id));
-    if (picked.length > 0) return picked;
-  }
-  return seasons;
-}
-
 type FilterProps = {
   mode: "filter";
   seasons: Season[];
@@ -45,73 +38,75 @@ type RouteProps = {
 };
 
 export function LeagueTags(props: FilterProps | RouteProps) {
-  const { leagueIds } = useLeagueOfInterest();
-  const tags = interestedSeasons(props.seasons, leagueIds);
+  const { leagueIds, ready } = useLeagueOfInterest();
+  const [expanded, setExpanded] = useState(false);
+  const picked = selectedLeagues(props.seasons, leagueIds);
+  const personal = props.mode === "route" ? props.routeBase === "/standings" : props.basePath === "/leaders";
+  const outside = props.activeSeasonId && !picked.some(s => s.id === props.activeSeasonId);
+  const showAll = !picked.length || (personal && (expanded || outside));
+  const tags = showAll ? props.seasons : personal ? picked : props.seasons.filter(s => leagueIds.includes(s.id));
 
   if (tags.length === 0) return null;
 
-  if (props.mode === "route") {
-    return (
-      <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
-        {tags.map((season) => {
-          // Compare by season id (not just sport slug) so two same-sport leagues
-          // — e.g. ACBL and ABL, both basketball — never both light up as active.
+  const controls = personal && ready && (
+    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex items-center gap-3">
+        <span className="fx-label">{showAll ? "All leagues" : "Following"}</span>
+        {picked.length > 0 && picked.length < props.seasons.length && (
+          outside ? (
+            <Link href={props.mode === "route" ? "/standings" : "/leaders"} className="text-sm font-semibold text-fenrix-volt">
+              My leagues
+            </Link>
+          ) : (
+            <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+              className="min-h-10 text-sm font-semibold text-fenrix-volt">
+              {expanded ? "My leagues" : "Show all"}
+            </button>
+          )
+        )}
+      </div>
+      <Link className="inline-flex min-h-10 items-center text-sm font-semibold text-zinc-300 hover:text-fenrix-volt" href="/onboarding">
+        {leagueIds.length > picked.length ? "Update leagues" : "Choose leagues"}
+      </Link>
+      {leagueIds.length > picked.length && (
+        <p className="w-full text-sm text-amber-300">Some saved seasons are no longer active. Choose which leagues to follow this season.</p>
+      )}
+    </div>
+  );
+  function label(season: Season) {
+    const short = leagueTagLabel(season);
+    return personal && tags.some(other => other.id !== season.id && leagueTagLabel(other) === short)
+      ? season.name : short;
+  }
+  const chip = (active: boolean) =>
+    "flex shrink-0 items-center gap-2 rounded-2xl px-4 py-2 text-sm font-semibold transition-colors " +
+    (active ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25" : "glass text-zinc-200 hover:bg-white/5");
+
+  return (
+    <div>
+      {controls}
+      <div className={personal ? "flex flex-wrap gap-2 pb-1" : "flex gap-2 overflow-x-auto scrollbar-hide pb-1"}>
+        {props.mode === "filter" && !props.hideAll && (
+          <Link href={props.basePath} className={chip(!props.activeSeasonId)}>
+            <Sparkles className="h-4 w-4" strokeWidth={2.25} />
+            All
+          </Link>
+        )}
+        {tags.map(season => {
           const active = props.activeSeasonId
             ? season.id === props.activeSeasonId
-            : season.sport?.slug === props.activeSportSlug;
+            : props.mode === "route" && season.sport?.slug === props.activeSportSlug;
+          const href = props.mode === "route"
+            ? props.routeBase + "/" + season.sport?.slug + "?season=" + season.id
+            : props.basePath + "?league=" + season.id;
           return (
-            <Link
-              key={season.id}
-              href={`${props.routeBase}/${season.sport?.slug}?season=${season.id}`}
-              className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-semibold transition-all duration-300 ${
-                active
-                  ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
-                  : "glass text-zinc-200 hover:bg-white/5"
-              }`}
-            >
+            <Link key={season.id} href={href} aria-current={active ? "page" : undefined} className={chip(active)}>
               <SportIcon slug={season.sport?.slug} className="h-4 w-4" strokeWidth={2.25} />
-              {leagueTagLabel(season)}
+              {label(season)}
             </Link>
           );
         })}
       </div>
-    );
-  }
-
-  const { basePath, activeSeasonId, hideAll } = props;
-
-  return (
-    <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
-      {!hideAll && (
-        <Link
-          href={basePath}
-          className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-semibold transition-all duration-300 ${
-            !activeSeasonId
-              ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
-              : "glass text-zinc-300 hover:bg-white/5"
-          }`}
-        >
-          <Sparkles className="h-4 w-4" strokeWidth={2.25} />
-          All
-        </Link>
-      )}
-      {tags.map((season) => {
-        const active = activeSeasonId === season.id;
-        return (
-          <Link
-            key={season.id}
-            href={`${basePath}?league=${season.id}`}
-            className={`shrink-0 flex items-center gap-2 px-4 py-2 rounded-2xl text-sm font-semibold transition-all duration-300 ${
-              active
-                ? "bg-fenrix-volt text-black shadow-md shadow-fenrix-volt/25"
-                : "glass text-zinc-200 hover:bg-white/5"
-            }`}
-          >
-            <SportIcon slug={season.sport?.slug} className="h-4 w-4" strokeWidth={2.25} />
-            {leagueTagLabel(season)}
-          </Link>
-        );
-      })}
     </div>
   );
 }

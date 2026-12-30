@@ -18,15 +18,16 @@ const SPORT_LABELS: Record<string, string> = {
 
 export function OnboardingGrid({ schools, seasons }: Props) {
   const router = useRouter();
-  const { leagueIds, saveSelection } = useLeagueOfInterest();
+  const { leagueIds, ready, saveSelection } = useLeagueOfInterest();
+  const [storageError, setStorageError] = useState(false);
   const [selected, setSelected] = useState<string[]>(leagueIds);
 
   // leagueIds loads from localStorage asynchronously (always [] on first
   // render), so the useState initializer above misses it — sync once it's
   // actually loaded, so a returning visitor sees their prior picks checked.
   useEffect(() => {
-    setSelected(leagueIds);
-  }, [leagueIds]);
+    setSelected(leagueIds.filter(id => seasons.some(s => s.id === id)));
+  }, [leagueIds, seasons]);
 
   function toggle(seasonId: string) {
     setSelected((prev) =>
@@ -35,11 +36,14 @@ export function OnboardingGrid({ schools, seasons }: Props) {
   }
 
   function finish() {
-    saveSelection(selected);
+    if (!saveSelection(selected)) {
+      setStorageError(true);
+      return;
+    }
     router.push("/");
   }
 
-  const useSchoolGroups = schools.length > 0;
+  const useSchoolGroups = schools.length > 0 && seasons.every(s => schools.some(school => school.id === s.school_id));
 
   // Build sport groups when no school data is available.
   const sportGroups: { slug: string; label: string; seasons: Season[] }[] = [];
@@ -63,7 +67,7 @@ export function OnboardingGrid({ schools, seasons }: Props) {
         </div>
         <h1 className="text-3xl font-black tracking-tight text-white">Pick Your Allegiances</h1>
         <p className="text-sm text-zinc-400 mt-2 max-w-md mx-auto">
-          Choose the leagues you follow. Your home feed, fixtures, and standings will show these first.
+          Your first pick opens first in Standings and Stats. Leave all leagues unselected to browse everything.
         </p>
       </div>
 
@@ -110,7 +114,13 @@ export function OnboardingGrid({ schools, seasons }: Props) {
           ))}
       </div>
 
+      {storageError && (
+        <p role="alert" className="mt-4 text-sm text-amber-300">
+          This browser blocked saving your leagues. <button className="underline" onClick={() => router.push("/standings")}>View standings without saving</button>
+        </p>
+      )}
       <button
+        disabled={!ready}
         onClick={finish}
         className="w-full mt-6 h-12 rounded-2xl bg-fenrix-volt text-black font-black hover:bg-fenrix-volt/90 transition active:scale-95"
       >
@@ -196,6 +206,7 @@ function GroupCard({
               <button
                 key={season.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => onToggle(season.id)}
                 className={`relative flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-all active:scale-95 ${
                   isSelected
@@ -214,7 +225,7 @@ function GroupCard({
                     for sighted and screen-reader users alike. */}
                 <span className="min-w-0 flex-1">
                   <span className={`block text-xs font-bold truncate ${isSelected ? "text-white" : "text-zinc-300"}`}>
-                    {leagueTagLabel(season)}
+                    {seasons.some(s => s.id !== season.id && leagueTagLabel(s) === leagueTagLabel(season)) ? season.name : leagueTagLabel(season)}
                   </span>
                   {season.sport?.name && (
                     <span className="block text-[10px] font-medium text-zinc-500 truncate">

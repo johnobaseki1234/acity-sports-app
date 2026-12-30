@@ -2,11 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
 import { Home, Calendar, Trophy, BarChart2, ArrowLeftRight, type LucideIcon } from "lucide-react";
-import { useLeagueOfInterest } from "@/hooks/useLeagueOfInterest";
-import { createClient } from "@/lib/supabase/client";
-import { getActiveSeasons } from "@/lib/utils/leagues";
 
 const BASE_ITEMS: { label: string; Icon: LucideIcon; href: string; match: (p: string) => boolean }[] = [
   { label: "Home",      Icon: Home,          href: "/",                    match: (p) => p === "/" },
@@ -21,30 +17,6 @@ const BASE_ITEMS: { label: string; Icon: LucideIcon; href: string; match: (p: st
 
 export default function BottomNav() {
   const pathname = usePathname();
-  const { leagueIds } = useLeagueOfInterest();
-  const [standingsHref, setStandingsHref] = useState("/standings");
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const supabase = createClient();
-      const seasons = await getActiveSeasons(supabase);
-      if (cancelled) return;
-      // Prefer the league the visitor actually follows; otherwise fall back to
-      // the first active season's sport rather than a hardcoded basketball.
-      const preferred =
-        seasons.find((s) => leagueIds.includes(s.id)) ?? seasons[0];
-      if (preferred?.sport?.slug) {
-        const q = leagueIds.includes(preferred.id) ? `?season=${preferred.id}` : "";
-        setStandingsHref(`/standings/${preferred.sport.slug}${q}`);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [leagueIds]);
-
-  const ITEMS = BASE_ITEMS.map((item) => (item.label === "Standings" ? { ...item, href: standingsHref } : item));
 
   if (
     pathname.startsWith("/admin") ||
@@ -61,7 +33,7 @@ export default function BottomNav() {
         {/* Sharp volt tracking line */}
         <div aria-hidden className="absolute top-0 inset-x-4 h-px bg-fenrix-volt/25" />
         <div className="grid grid-cols-5">
-          {ITEMS.map(({ label, Icon, href, match }) => {
+          {BASE_ITEMS.map(({ label, Icon, href, match }) => {
             const active = match(pathname);
             return (
               <Link
