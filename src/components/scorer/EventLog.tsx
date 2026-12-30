@@ -2,6 +2,7 @@ import type { MatchEvent, Sport } from "@/lib/supabase/types";
 import { EventIcon } from "@/components/ui/EventIcon";
 import { humanizeEventType } from "@/lib/utils/humanizeEventType";
 import { formatMatchTime } from "@/lib/utils/match";
+import { foulDescription } from "@/lib/match/teamFouls";
 
 type Props = {
   events: MatchEvent[];
@@ -68,6 +69,9 @@ function EventRow({
           <span className={`text-sm ${voided ? "text-gray-600 line-through" : "text-gray-300"}`}> · #{event.player.jersey_number} {event.player.name}</span>
         )}
         <span className="text-xs text-gray-500 ml-1">({event.team?.short_name})</span>
+        {sport.slug === "football" && foulDescription(event) && (
+          <span className="block text-xs text-amber-200">{foulDescription(event)}</span>
+        )}
       </div>
       {voided && <span className="text-[10px] font-black uppercase tracking-wider text-red-500/80 shrink-0">Void</span>}
       {!voided && (

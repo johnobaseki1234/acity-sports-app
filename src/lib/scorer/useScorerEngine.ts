@@ -371,7 +371,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
    *  so the save is credited only after the shot itself is recorded. */
   const [shotWasSaved, setShotWasSaved] = useState(false);
   /** Fallback keeper picker, used when the defending side named no GK. */
-  const [pendingSaveSide, setPendingSaveSide] = useState<"home" | "away" | null>(null);
+  const [pendingSave, setPendingSave] = useState<{ side: "home" | "away"; pairId: string } | null>(null);
 
   // Basketball live on-court 5 (player ids per team). Seeded from the submitted
   // lineup or the first five by jersey; edited only through the sub sheet.
@@ -824,7 +824,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
    *  Only ever called from the Shot funnel, so a save cannot exist without the
    *  on-target attempt that produced it. Falls back to a picker when no GK was
    *  named in the lineup, rather than silently dropping the save. */
-  function creditSaveToDefendingGk(shootingSide: "home" | "away") {
+  function creditSaveToDefendingGk(shootingSide: "home" | "away", pairId: string) {
     const et = sportEventTypes.find((e) => e.type === "save");
     if (!et) return;
     const defSide = shootingSide === "home" ? "away" : "home";
@@ -833,9 +833,9 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     const roster = defSide === "home" ? homePlayers : awayPlayers;
     const gk = gkId ? roster.find((p) => p.id === gkId) : undefined;
     if (gk) {
-      logEvent(et, teamId, gk);
+      logEvent(et, teamId, gk, null, undefined, { shot_pair_id: pairId });
     } else {
-      setPendingSaveSide(defSide);
+      setPendingSave({ side: defSide, pairId });
     }
   }
 
@@ -1139,7 +1139,12 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   }
 
   const periodLabel = useCallback(() => {
-    if (sport.slug === "football") return match.current_period === 1 ? "1st Half" : "2nd Half";
+    if (sport.slug === "football") {
+      const period = match.current_period || 1;
+      if (period >= FOOTBALL_SHOOTOUT_PERIOD) return "Penalties";
+      if (period > 2) return `Extra time ${period - 2}`;
+      return period === 1 ? "1st Half" : "2nd Half";
+    }
     if (sport.slug === "basketball") {
       if ((match.current_period ?? 1) <= sportPeriodsCount) return `Q${match.current_period}`;
       const ot = (match.current_period ?? 1) - sportPeriodsCount;
@@ -1393,7 +1398,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   // kbRef always holds the latest closure; a single listener (mounted once)
   // delegates to it, so we avoid re-subscribing on every render.
   kbRef.current = (e: KeyboardEvent) => {
-    if (!isBasketball || !isLive) return;
+    if (!isBasketball || !isLive || document.querySelector("dialog[open]")) return;
     const target = e.target as HTMLElement | null;
     if (target && ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName)) return;
     // Those own the keyboard. shotFunnel is in this list because
@@ -1473,7 +1478,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     scoreEventTypes, microEventTypes, otherEventTypes, orderedEvents,
     handleEventButton, logEvent,
     // Football-specific
-    pendingShot, setPendingShot, shotWasSaved, setShotWasSaved, pendingSaveSide, setPendingSaveSide,
+    pendingShot, setPendingShot, shotWasSaved, setShotWasSaved, pendingSave, setPendingSave,
     creditSaveToDefendingGk,
     // Extra time + penalty shootout (football)
     shootoutState, isShootoutActive, canStartShootout, canStartExtraTime,

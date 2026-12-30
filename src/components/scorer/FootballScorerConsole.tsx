@@ -4,7 +4,9 @@ import { useState } from "react";
 import { ChevronLeft, Play, Pause, Square, Undo2, X, AlertTriangle, WifiOff, Wifi, Crosshair, Hand, Check } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { EventIcon } from "@/components/ui/EventIcon";
+import { Handover } from "./Handover";
 import { EventLog } from "./EventLog";
+import { TeamFoul } from "./TeamFoul";
 import { PlayerPicker } from "./PlayerPicker";
 import { AssistPicker } from "./AssistPicker";
 import { PickerShell, PickerOption } from "./PickerShell";
@@ -268,7 +270,10 @@ export function FootballScorerConsole(props: ScorerProps) {
           )}
       </div>
 
-      <CopyDisplayLink matchId={e.match.id} />
+      <div className="flex items-center justify-between border-t border-white/10">
+        <CopyDisplayLink matchId={e.match.id} />
+        <Handover engine={e} />
+      </div>
       {/* Device-assignment links — official/full only, and never inside a
           /score/[token] session: a Timekeeper's token has no Supabase auth
           session, so admin_list_scorer_tokens would only ever error for
@@ -319,16 +324,9 @@ export function FootballScorerConsole(props: ScorerProps) {
                 const id = side === "home" ? e.match.home_team_id : e.match.away_team_id;
                 const count = e.orderedEvents.filter(ev => !ev.voided_at && ev.team_id === id && ev.event_type === "foul").length;
                 return (
-                  <button key={side} type="button" disabled={e.saving || e.isFlushing}
-                    aria-label={`Team foul for ${team?.name ?? side}, ${count} recorded`}
-                    className="flex min-h-14 items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 text-amber-200 disabled:opacity-50"
-                    onClick={() => e.logEvent({ type: "foul", label: "Team foul", affects_score: false, requires_player: false, score_value: 0 }, id, null)}>
-                    <span className="min-w-0 text-left">
-                      <span className="block truncate text-xs">{team?.short_name || team?.name || side}</span>
-                      <span className="text-sm font-bold">+ Team foul</span>
-                    </span>
-                    <span className="text-xl font-black tabular-nums">{count}</span>
-                  </button>
+                  <TeamFoul key={side} team={team?.name || side} count={count} disabled={e.saving || e.isFlushing}
+                    record={details => e.logEvent({ type: "foul", label: "Team foul", affects_score: false, requires_player: false, score_value: 0 },
+                      id, null, null, undefined, details)} />
                 );
               })}
             </div>
@@ -337,7 +335,7 @@ export function FootballScorerConsole(props: ScorerProps) {
           {/* Rapid micro-event HUD — direct hit targets, no player attribution */}
           {e.visibleSides.length > 0 && e.microEventTypes.length > 0 && (
             <Section label="Rapid Micro-Events">
-              <div className="space-y-2">
+              <div className={`grid gap-2 ${e.visibleSides.length === 2 ? "lg:grid-cols-2" : ""}`}>
                 {e.visibleSides.map((side) => {
                   const team = side === "home" ? e.match.home_team : e.match.away_team;
                   const teamId = side === "home" ? e.match.home_team_id : e.match.away_team_id;
@@ -352,7 +350,7 @@ export function FootballScorerConsole(props: ScorerProps) {
                             key={et.type}
                             disabled={e.saving}
                             onClick={() => e.logEvent(et, teamId, null)}
-                            className="fx-btn fx-btn-sm fx-btn-outline-volt h-11 uppercase tracking-wider"
+                            className="fx-btn fx-btn-sm fx-btn-outline-volt min-h-11 uppercase tracking-wider lg:px-1 lg:text-[11px]"
                           >
                             {et.label}
                           </button>
@@ -576,12 +574,11 @@ export function FootballScorerConsole(props: ScorerProps) {
               return;
             }
 
-            e.logEvent(e.pending!.eventType, e.pending!.teamId, player, null, e.pending!.zone);
-            // An on-target attempt the keeper stopped credits the save only
-            // now, once the shot itself is on the ledger.
-            if (e.pending!.eventType.type === "shot_on_target" && e.shotWasSaved) {
-              e.creditSaveToDefendingGk(e.pending!.side);
-            }
+            const pairId = e.pending!.eventType.type === "shot_on_target" && e.shotWasSaved
+              ? crypto.randomUUID() : null;
+            e.logEvent(e.pending!.eventType, e.pending!.teamId, player, null, e.pending!.zone,
+              pairId ? { shot_pair_id: pairId } : undefined);
+            if (pairId) e.creditSaveToDefendingGk(e.pending!.side, pairId);
             e.setShotWasSaved(false);
             e.setPending(null);
           }}
@@ -594,22 +591,22 @@ export function FootballScorerConsole(props: ScorerProps) {
 
       {/* Keeper fallback — the defending side named no GK in the lineup, so the
           scorer says who made the save rather than the save being lost. */}
-      {e.pendingSaveSide && (
+      {e.pendingSave && (
         <PlayerPicker
-          players={e.pendingSaveSide === "home" ? e.homePlayers : e.awayPlayers}
+          players={e.pendingSave.side === "home" ? e.homePlayers : e.awayPlayers}
           teamName={
-            e.pendingSaveSide === "home"
+            e.pendingSave.side === "home"
               ? (e.match.home_team?.name ?? "Home")
               : (e.match.away_team?.name ?? "Away")
           }
           eventLabel="Who made the save?"
           onSelect={(keeper) => {
             const et = e.sportEventTypes.find((ev) => ev.type === "save");
-            const teamId = e.pendingSaveSide === "home" ? e.match.home_team_id : e.match.away_team_id;
-            if (et) e.logEvent(et, teamId, keeper);
-            e.setPendingSaveSide(null);
+            const teamId = e.pendingSave!.side === "home" ? e.match.home_team_id : e.match.away_team_id;
+            if (et) e.logEvent(et, teamId, keeper, null, undefined, { shot_pair_id: e.pendingSave!.pairId });
+            e.setPendingSave(null);
           }}
-          onCancel={() => e.setPendingSaveSide(null)}
+          onCancel={() => e.setPendingSave(null)}
         />
       )}
 

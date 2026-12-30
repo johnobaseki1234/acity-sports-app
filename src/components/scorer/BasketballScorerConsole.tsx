@@ -11,6 +11,7 @@ import { sortBasketballPlayers } from "@/lib/basketball/position";
 import { ChaosMonkey } from "./ChaosMonkey";
 import { ZonePicker } from "./ZonePicker";
 import { KeyboardHelp } from "./KeyboardHelp";
+import { Handover } from "./Handover";
 import { EventLog } from "./EventLog";
 import { CopyDisplayLink, DeviceLinks, LiveClock, Section } from "./ScorerShared";
 import { useScorerEngine, type ScorerProps } from "@/lib/scorer/useScorerEngine";
@@ -265,7 +266,10 @@ export function BasketballScorerConsole(props: ScorerProps) {
         )}
       </div>
 
-      <CopyDisplayLink matchId={e.match.id} />
+      <div className="flex items-center justify-between border-t border-white/10">
+        <CopyDisplayLink matchId={e.match.id} />
+        <Handover engine={e} />
+      </div>
       {/* Device-assignment links — official/full only, and never inside a
           /score/[token] session: a Timekeeper's token has no Supabase auth
           session, so admin_list_scorer_tokens would only ever error for
@@ -280,7 +284,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
         <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
           {/* Basketball 3-column courtside HUD (per visible side) */}
           {e.visibleSides.length > 0 && (
-            <div className="space-y-4">
+            <div className={`grid gap-3 ${e.visibleSides.length === 2 ? "md:grid-cols-2" : ""}`}>
               {e.visibleSides.map((side) => (
                 <BasketballHud
                   key={side}
@@ -673,14 +677,13 @@ function BasketballHud({
   );
 
   return (
-    <div className="fx-surface p-3 space-y-3">
-      <p className="flex items-center gap-2 fx-label-sm tracking-widest">
-        {team.short_name}
-        <span aria-hidden className="fx-dot" />
-        Court
+    <div className="fx-surface min-w-0 p-3 space-y-3">
+      <p className="flex items-center justify-between gap-2">
+        <span className="truncate text-base font-black">{team.name}</span>
+        <span className={`fx-label-sm ${side === "home" ? "text-fenrix-volt" : "text-cyan-300"}`}>{side}</span>
       </p>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-[1fr_1.6fr_1fr] gap-2">
         {/* Left — 2PT */}
         {shotBtn("2", "2PT")}
 

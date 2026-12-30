@@ -16,7 +16,7 @@ const sport: Sport = {
   id: "football", name: "Football", icon: "", created_at: "", slug: "football", scoring_rules,
   periods: { count: 2, name: "half", duration_minutes: 45 },
   event_types: Object.keys(scoring_rules).map(type => ({
-    type, label: type, affects_score: true, score_value: 1, requires_player: true, color: "green",
+    type, label: type, icon: "", affects_score: true, score_value: 1, requires_player: true, color: "green",
   })),
 };
 const row = (name: string, event_type: string, period: number, team_id = "h") =>

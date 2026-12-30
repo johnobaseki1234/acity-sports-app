@@ -32,6 +32,7 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] Match-day controls for football and basketball. Side-by-side tablet scoring, optional team foul type and field area, linked shot and save feed entries for newly tagged plays, and same-device handover with a queue and score check. Production build and 305 tests passed. Demo Chrome checks included phone and tablet layouts, both keeper paths, mismatch retry and offline blocking.
 - [x] Keep shootout kicks in the penalty section and show only the tally in the header. Include all match goals and cards. Verified focused tests, production build and a simulated shootout on three Chrome viewport sizes.
 - [x] Reuse Match Center headers on the public display with competition name, added time, basketball live indicator, team fouls and opponent bonus. Checked 299 tests, production build and Chrome demos.
 - [x] Correct reversed own-goal totals in the scorer, Match Center and display when the event ledger confirms the error. Simulated Home own goal, wrong server echo and Undo showed 0–1, 0–1 and 0–0.

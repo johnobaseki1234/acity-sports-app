@@ -23,6 +23,7 @@ import { scoreValueFor } from "@/lib/utils/singleGameStats";
 import { formatMatchTime } from "@/lib/utils/match";
 import { humanizeEventType } from "@/lib/utils/humanizeEventType";
 import { buildPlayByPlay, formatPlayByPlayLine } from "@/lib/match/playByPlay";
+import { foulDescription } from "@/lib/match/teamFouls";
 
 type Props = {
   match: Match;
@@ -383,10 +384,11 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
             <div className="fx-surface p-4">
               <h2 className="fx-label mb-3">Play-by-Play</h2>
               <div className="space-y-1">
-                {playByPlay.map(({ event, runningScore }) => (
+                {playByPlay.map(({ event, runningScore, shot }) => (
                   <PublicEventRow
                     key={event.id}
                     event={event}
+                    shot={shot}
                     sport={sport}
                     onSelectPlayer={setSelectedPlayer}
                     runningScore={runningScore}
@@ -422,11 +424,13 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
 
 const PublicEventRow = memo(function PublicEventRow({
   event,
+  shot,
   sport,
   onSelectPlayer,
   runningScore,
 }: {
   event: MatchEvent;
+  shot?: MatchEvent;
   sport: Sport;
   onSelectPlayer: (p: Player) => void;
   runningScore?: { home: number; away: number };
@@ -449,6 +453,27 @@ const PublicEventRow = memo(function PublicEventRow({
   }
 
   const isScoring = scoreValueFor(sport, event.event_type) > 0;
+  const foul = sport.slug === "football" && event.event_type === "foul";
+  if (shot) {
+    return (
+      <div className="flex items-center gap-3 border-b border-white/10 py-3 last:border-0">
+        <div className="min-w-0 flex-1 space-y-2">
+          {[shot, event].map((action, i) => (
+            <div key={action.id} className="flex flex-wrap items-center gap-x-2 text-sm">
+              <span className={`grid h-8 w-8 place-items-center rounded-lg ${i ? "bg-cyan-400/10 text-cyan-300" : "bg-fenrix-volt/10 text-fenrix-volt"}`}>
+                <EventIcon type={action.event_type} className="h-4 w-4" />
+              </span>
+              <strong>{i ? "Saved by" : "Shot on target"}</strong>
+              {action.player && <button className="fx-tap font-bold text-zinc-300 hover:text-fenrix-volt"
+                onClick={() => onSelectPlayer(action.player!)}>{action.player.name}</button>}
+              <span className="fx-meta">{action.team?.short_name}</span>
+            </div>
+          ))}
+        </div>
+        <span className="fx-meta tabular-nums">{shot.match_minute != null ? `${shot.match_minute}′` : formatMatchTime(shot.created_at)}</span>
+      </div>
+    );
+  }
   // Red-tagged event types are cards/ejections in every sport's config today —
   // a real severity signal already assigned by the sport, not invented here.
   const isCritical = !isScoring && config?.color === "red";
@@ -492,7 +517,8 @@ const PublicEventRow = memo(function PublicEventRow({
         <EventIcon type={event.event_type} className={iconSize} />
       </span>
       <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-sm">
-        <span className={labelClass}>{config?.label ?? humanizeEventType(event.event_type)}</span>
+        <span className={labelClass}>{foul ? "Team foul" : config?.label ?? humanizeEventType(event.event_type)}</span>
+        {foul && foulDescription(event) && <span className="text-amber-200">{foulDescription(event)}</span>}
         {event.player && (
           <>
             <span aria-hidden className="fx-dot" />

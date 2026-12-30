@@ -25,7 +25,7 @@ export function CopyDisplayLink({ matchId }: { matchId: string }) {
   }
 
   return (
-    <div className="shrink-0 border-t border-white/10 px-4">
+    <div className="min-w-0 px-3">
       <button type="button" onClick={copy} className="fx-tap inline-flex items-center gap-2 py-2 text-sm font-semibold text-fenrix-volt">
         {copied ? <Check size={16} /> : <Copy size={16} />}
         <span aria-live="polite">{copied ? "Display link copied" : "Copy display link"}</span>
