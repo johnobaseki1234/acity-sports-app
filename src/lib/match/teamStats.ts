@@ -301,14 +301,7 @@ export function buildFootballStatGroups(input: {
     {
       title: "Discipline & Set Pieces",
       rows: [
-        {
-          label: "Fouls",
-          home: null,
-          away: null,
-          // Football's configured types stop at cards — `foul` exists only in
-          // basketball, so a football "Fouls" row would just be cards again.
-          todo: "Football records cards, not the fouls that caused them.",
-        },
+        { label: "Fouls", ...teamCount(["foul"]), invert: true },
         { label: "Yellow Cards", home: h.yellowCards, away: a.yellowCards, invert: true },
         { label: "Red Cards", home: h.redCards, away: a.redCards, invert: true },
         { label: "Offsides", home: offside.home, away: offside.away, invert: true },

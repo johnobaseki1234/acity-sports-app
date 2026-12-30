@@ -46,6 +46,13 @@ export function FootballScorerConsole(props: ScorerProps) {
         </div>
       )}
 
+      {e.review && !e.isFlushing && (
+        <div role="status" className="flex flex-wrap items-center justify-center gap-2 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+          <span>{e.queueSize} pending · Period {e.review.payload.period} · {e.review.payload.team_id === e.match.home_team_id ? "Home" : "Away"} · {e.review.payload.event_type.replaceAll("_", " ")}</span>
+          {e.isOnline && <button className="rounded border border-amber-300 px-3 py-2 font-bold" onClick={() => e.resolveQueued(false)}>Retry sync</button>}
+          <button className="rounded px-3 py-2 underline" onClick={() => e.resolveQueued(true)}>Remove local entry</button>
+        </div>
+      )}
       {(!e.isOnline || e.isFlushing) && (
         <div
           role="status"
@@ -304,6 +311,28 @@ export function FootballScorerConsole(props: ScorerProps) {
             </Section>
           )}
 
+          {e.visibleSides.length > 0 && (
+            <div className="grid grid-flow-col auto-cols-fr gap-2">
+              {e.visibleSides.map(side => {
+                const team = side === "home" ? e.match.home_team : e.match.away_team;
+                const id = side === "home" ? e.match.home_team_id : e.match.away_team_id;
+                const count = e.orderedEvents.filter(ev => !ev.voided_at && ev.team_id === id && ev.event_type === "foul").length;
+                return (
+                  <button key={side} type="button" disabled={e.saving || e.isFlushing}
+                    aria-label={`Team foul for ${team?.name ?? side}, ${count} recorded`}
+                    className="flex min-h-14 items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 text-amber-200 disabled:opacity-50"
+                    onClick={() => e.logEvent({ type: "foul", label: "Team foul", affects_score: false, requires_player: false, score_value: 0 }, id, null)}>
+                    <span className="min-w-0 text-left">
+                      <span className="block truncate text-xs">{team?.short_name || team?.name || side}</span>
+                      <span className="text-sm font-bold">+ Team foul</span>
+                    </span>
+                    <span className="text-xl font-black tabular-nums">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* Rapid micro-event HUD — direct hit targets, no player attribution */}
           {e.visibleSides.length > 0 && e.microEventTypes.length > 0 && (
             <Section label="Rapid Micro-Events">
@@ -477,7 +506,7 @@ export function FootballScorerConsole(props: ScorerProps) {
           {e.visibleSides.length > 0 && e.otherEventTypes.length > 0 && (
             <Section label="Events">
               <TeamButtons
-                eventTypes={e.otherEventTypes}
+                eventTypes={e.otherEventTypes.filter(et => et.type !== "foul")}
                 homeTeam={e.match.home_team!}
                 awayTeam={e.match.away_team!}
                 sides={e.visibleSides}

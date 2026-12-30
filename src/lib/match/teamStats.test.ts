@@ -223,7 +223,7 @@ describe("stat group builders", () => {
     expect(labels).toContain("Possession %");
     expect(labels).toContain("Pass Accuracy");
     expect(labels).toContain("Big Chances");
-    expect(labels).toContain("Fouls"); // football records cards, not fouls
+    expect(labels).not.toContain("Fouls");
     for (const row of untracked) expect(row.todo).toBeTruthy();
   });
 
@@ -232,6 +232,8 @@ describe("stat group builders", () => {
       events: [
         ev({ event_type: "corner", team_id: HOME, player_id: null }),
         ev({ event_type: "free_kick", team_id: AWAY, player_id: null }),
+        ev({ event_type: "foul", team_id: HOME, player_id: null }),
+        ev({ event_type: "foul", team_id: AWAY, player_id: null, voided_at: "2026-01-02" }),
       ],
       sport: football,
       match,
@@ -241,6 +243,7 @@ describe("stat group builders", () => {
       awayTeamId: AWAY,
     });
     const rows = groups.flatMap((g) => g.rows);
+    expect(rows.find((r) => r.label === "Fouls")).toMatchObject({ home: 1, away: 0 });
     expect(rows.find((r) => r.label === "Corners")).toMatchObject({ home: 1, away: 0 });
     expect(rows.find((r) => r.label === "Free Kicks")).toMatchObject({ home: 0, away: 1 });
   });

@@ -17,19 +17,22 @@
 - [x] 04 Page active calendar and sport fixtures with stable kickoff ordering. Verified 1,001 synthetic matches, later-page failure, 281 tests, production build and local Chrome calendar, football and basketball pages. Branch only.
 - [x] 04 Align match headers and standings, page the table and separate cup, friendly and playoff results. Verified local basketball table, football championship card and match view. 284 tests passed on rerun.
 - [ ] 04 Check other multi-match queries for truncation
-- [ ] 05 Finalization, notifications and progression (High, database)
+- [x] 05 Football and basketball finish checks, conditional result save, marker, notifications, recap and progression. Report unconfirmed follow-up work.
+- [ ] 05 Durable server retry after a crash and live multi-device validation require separate database review and isolated testing.
 - [x] 06 Restrict login redirects, analytics entry points, referrers and offline storage
 - [ ] 06 Verify provider logs and historical link handling with owner
 - [x] 07 [Read-only review](docs/P0-07.md) of role checks, account aggregates, public visibility and bucket settings. Proposed SQL saved only.
 - [ ] 07 Verify live policies, grants, functions, admin MFA and Vercel deployment identity. Next step — owner reviews [metadata inventory](docs/p0-07-inventory.sql) and confirms production branch and commit. No fixes applied.
-- [ ] 08 Durable offline replay and volleyball confirmation (High)
+- [x] 08 Football and basketball local-first event capture, serialized replay, confirmation checks, manual review and finish gate.
+- [ ] 08 Database uniqueness for absolute deduplication across devices needs approval.
 - [ ] 09 Atomic destructive operations and recovery checks (High, database)
 
 ## Next season reminder
-- Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing and fouls deferred by owner.
+- Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
-- [ ] Football fouls
+- [x] Football team foul button and match totals, no player attribution. Basketball foul controls unchanged.
+- Verified branch build and 292 tests. Chrome used simulated writes for offline reload and replay. No production deployment for these changes.
 - [ ] Total passes
 - [ ] Key passes
 - [ ] Completed and incomplete passes
