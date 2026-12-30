@@ -9,7 +9,7 @@ import { PlayerPicker } from "./PlayerPicker";
 import { AssistPicker } from "./AssistPicker";
 import { PickerShell, PickerOption } from "./PickerShell";
 import { ChaosMonkey } from "./ChaosMonkey";
-import { DeviceLinks, LiveClock, Section } from "./ScorerShared";
+import { CopyDisplayLink, DeviceLinks, LiveClock, Section } from "./ScorerShared";
 import { useScorerEngine, type ScorerProps } from "@/lib/scorer/useScorerEngine";
 import { REGULATION_KICKS, type ShootoutSide, type ShootoutState } from "@/lib/football/shootout";
 import type { EventTypeConfig } from "@/lib/supabase/types";
@@ -268,6 +268,7 @@ export function FootballScorerConsole(props: ScorerProps) {
           )}
       </div>
 
+      <CopyDisplayLink matchId={e.match.id} />
       {/* Device-assignment links — official/full only, and never inside a
           /score/[token] session: a Timekeeper's token has no Supabase auth
           session, so admin_list_scorer_tokens would only ever error for

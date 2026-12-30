@@ -1,14 +1,8 @@
 ﻿import type { Metadata, Viewport } from "next";
-import PublicAnalytics from "@/components/layout/PublicAnalytics";
+import SiteFrame from "@/components/layout/SiteFrame";
 import "./globals.css";
 import Providers from "../components/ui/ThemeProvider";
-import ToastProvider from "../components/realtime/ToastProvider";
-import { LiveTicker } from "../components/realtime/LiveTicker";
-import { LiveDataRefresher } from "../components/realtime/LiveDataRefresher";
-import Header from "../components/layout/Header";
-import BottomNav from "../components/layout/BottomNav";
 import MonetizationBanner from "../components/layout/MonetizationBanner";
-import ServiceWorkerRegister from "../components/pwa/ServiceWorkerRegister";
 
 export const metadata: Metadata = {
   title: {
@@ -42,18 +36,9 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body className="relative min-h-screen bg-fenrix-charcoal text-zinc-100 antialiased">
-        <PublicAnalytics />
         <Providers>
-          <ToastProvider>
-            <LiveDataRefresher />
-            <Header />
-            <LiveTicker />
-            <main className="max-w-5xl mx-auto px-4 sm:px-5 pt-5 pb-40 md:pb-24">{children}</main>
-            <MonetizationBanner />
-            <BottomNav />
-          </ToastProvider>
+          <SiteFrame banner={<MonetizationBanner />}>{children}</SiteFrame>
         </Providers>
-        <ServiceWorkerRegister />
       </body>
     </html>
   );

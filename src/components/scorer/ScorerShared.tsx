@@ -4,6 +4,37 @@ import { useState, useEffect } from "react";
 import { ChevronLeft, Keyboard, Check, Copy, RefreshCw } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
+export function CopyDisplayLink({ matchId }: { matchId: string }) {
+  const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState("");
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function copy() {
+    const url = window.location.origin + "/display/" + encodeURIComponent(matchId);
+    try {
+      await navigator.clipboard.writeText(url);
+      setManual("");
+      setCopied(true);
+    } catch {
+      setManual(url);
+    }
+  }
+
+  return (
+    <div className="shrink-0 border-t border-white/10 px-4">
+      <button type="button" onClick={copy} className="fx-tap inline-flex items-center gap-2 py-2 text-sm font-semibold text-fenrix-volt">
+        {copied ? <Check size={16} /> : <Copy size={16} />}
+        <span aria-live="polite">{copied ? "Display link copied" : "Copy display link"}</span>
+      </button>
+      {manual && <input aria-label="Public display link" readOnly value={manual} onFocus={e => e.target.select()} className="block w-full bg-transparent pb-2 text-sm text-white" />}
+    </div>
+  );
+}
+
 const DEVICE_ROLE_META: { role: "official" | "home" | "away"; label: string }[] = [
   { role: "official", label: "Timekeeper (clock & control)" },
   { role: "home", label: "Home scorer" },

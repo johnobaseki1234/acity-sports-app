@@ -16,6 +16,6 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY } from "./env";
  */
 export function createPublicClient() {
   return createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
 }

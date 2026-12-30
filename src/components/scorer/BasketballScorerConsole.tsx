@@ -12,7 +12,7 @@ import { ChaosMonkey } from "./ChaosMonkey";
 import { ZonePicker } from "./ZonePicker";
 import { KeyboardHelp } from "./KeyboardHelp";
 import { EventLog } from "./EventLog";
-import { DeviceLinks, LiveClock, Section } from "./ScorerShared";
+import { CopyDisplayLink, DeviceLinks, LiveClock, Section } from "./ScorerShared";
 import { useScorerEngine, type ScorerProps } from "@/lib/scorer/useScorerEngine";
 import type { Player } from "@/lib/supabase/types";
 
@@ -265,6 +265,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
         )}
       </div>
 
+      <CopyDisplayLink matchId={e.match.id} />
       {/* Device-assignment links — official/full only, and never inside a
           /score/[token] session: a Timekeeper's token has no Supabase auth
           session, so admin_list_scorer_tokens would only ever error for

@@ -1,6 +1,7 @@
 # Fenrix implementation checklist
 
 ## Handoff
+- [x] Public scoreboard at `/display/[matchId]` and Copy display link in football and basketball scorer consoles. Anonymous match reads, Realtime with periodic recovery, stale warning, fullscreen and screen wake request. Production build and 295 tests passed. Local Chrome demo covered live updates, disconnect and recovery, fullscreen and three viewport sizes. Live scoring and physical screen sleep were not tested.
 - Done — Eight-a-side editors, leaderboard and profile fixes, login and cache protections, and dependency updates. Production build passed, 276 tests passed and npm audit reported zero vulnerabilities.
 - Done — Local production browser check after updates covered football Match Stats, admin login redirect and leaderboard. Build and 278 tests passed.
 - Released — f445736 on both production domains. Verified the same deployment ID, football Match Stats, leaderboard and admin redirect on both. The release preview used the live database with read-only tests and no persistent preview environment settings.
