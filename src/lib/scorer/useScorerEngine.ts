@@ -1,7 +1,10 @@
+import { expectedResult } from "./finish";
+import { controlBlockReason } from "./controlGate";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { enqueue, getQueue, dequeue } from "@/lib/scorer/offlineQueue";
+import { replayQueue, withQueueLock } from "./replay";
+import { enqueue, getQueue, dequeue, type QueuedEvent } from "@/lib/scorer/offlineQueue";
 import { type Keymap, loadKeymap, reverseKeymap } from "@/lib/scorer/hotkeys";
 import { reconcileMatchEvents } from "@/lib/stats/reconciliation";
 import { resolveMatchCaptain } from "@/lib/match/captaincy";
@@ -19,7 +22,7 @@ const GOAL_EVENT_TYPES = new Set(["goal", "penalty_scored"]);
 const SHOOTOUT_KICK_TYPES = new Set(["penalty_scored", "penalty_miss", "penalty_missed"]);
 
 /** Period-close tokens that invalidate late-arriving score packets. */
-const PERIOD_CLOSE_TYPES = ["quarter_end", "set_end", "half_end", "match_end"];
+
 
 function useOnlineStatus() {
   const [isOnline, setIsOnline] = useState(
@@ -100,7 +103,7 @@ type PendingEvent = {
  */
 export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayPlayers, role = "full", scorerToken, twoLeggedContext = null }: ScorerProps) {
   const router = useRouter();
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
 
   // Role-based capabilities (3-device split: official / home / away).
   const showControls = role === "full" || role === "official"; // clock, period, undo
@@ -171,7 +174,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     if (scorerToken) {
       return supabase.rpc("scorer_token_update_match", { p_token: scorerToken, p_patch: patch });
     }
-    return supabase.from("matches").update(patch).eq("id", match.id);
+    return supabase.from("matches").update(patch).eq("id", match.id).select("id").single();
   }
 
   async function voidMatchEventRow(id: string) {
@@ -262,69 +265,65 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     return () => window.removeEventListener("keydown", onKey);
   }, [editingEvent]);
 
-  // Load queue count from IndexedDB on mount (handles stale offline events from previous sessions)
-  useEffect(() => {
-    getQueue(match.id).then((events) => setQueueSize(events.length));
+  const [review, setReview] = useState<QueuedEvent | null>(null);
+  const refreshQueue = useCallback(async () => {
+    const pending = await getQueue(match.id);
+    setQueueSize(pending.length);
+    setReview(pending[0] ?? null);
+    if (pending.length) {
+      setEvents(prev => {
+        const ids = new Set(prev.flatMap(e => [e.id, (e.details as Record<string, unknown> | null)?.client_event_id]));
+        const ghosts = pending.filter(e => !ids.has(e.tempId)).map(e => ({
+          ...e.payload, id: e.tempId, created_at: e.createdAt, created_by: "",
+        } as MatchEvent));
+        return ghosts.length ? [...ghosts, ...prev] : prev;
+      });
+    }
   }, [match.id]);
 
-  const flushQueue = useCallback(async () => {
-    const queued = await getQueue(match.id);
-    if (queued.length === 0) return;
+  const flushQueue = useCallback(async (retryId?: number, freshId?: string) => {
+    let confirmed = false;
+    let replayed = false;
     setIsFlushing(true);
-
-    // Revalidate before replay: a scoring event queued in period N is stale if
-    // that period was already closed (by another device, or by this one after
-    // reconnect) before the queue drained. Replaying it would resurrect points
-    // into a finished quarter. Fetch the period-close tokens once and drop any
-    // queued scoring event whose period is already shut.
-    const { data: closers } = await supabase
-      .from("match_events")
-      .select("period, event_type")
-      .eq("match_id", match.id)
-      .in("event_type", PERIOD_CLOSE_TYPES);
-    const closedPeriods = new Set(
-      (closers ?? []).map((c) => c.period as number).filter((p) => p != null)
-    );
-
-    for (const ev of queued) {
-      const isScoring = ev.scoreEffect != null;
-      if (isScoring && closedPeriods.has(ev.payload.period)) {
-        // Stale — the period it belongs to is closed. Drop it and its ghost
-        // rather than replaying a point into a finished period.
-        setEvents((prev) => prev.filter((e) => e.id !== ev.tempId));
-        await dequeue(ev.id!);
-        setQueueSize((prev) => Math.max(0, prev - 1));
-        raiseSyncAlert(
-          "A queued score was dropped on reconnect — its period had already been closed. Re-enter it in the current period if it still stands."
-        );
-        continue;
+    try {
+      if (isOnline) await replayQueue(supabase, match.id, insertMatchEvent, (ev, row) => {
+        if (ev.tempId === freshId) confirmed = true;
+        else replayed = true;
+        setEvents(prev => [row, ...prev.filter(e => e.id !== ev.tempId && e.id !== row.id)]);
+      }, retryId);
+      if (replayed) {
+        const { data } = await supabase.from("matches").select("home_score,away_score,home_shootout_score,away_shootout_score").eq("id", match.id).single();
+        if (data) setMatch(prev => ({ ...prev, ...data }));
       }
-      const { data: inserted, error } = await insertMatchEvent(ev.payload);
-      if (error || !inserted) break; // stop on first failure; retry next reconnect
-      setEvents((prev) => {
-        const withoutGhost = prev.filter((e) => e.id !== ev.tempId);
-        return withoutGhost.some((e) => e.id === (inserted as MatchEvent).id)
-          ? withoutGhost
-          : [inserted as MatchEvent, ...withoutGhost];
-      });
-      await dequeue(ev.id!);
-      setQueueSize((prev) => Math.max(0, prev - 1));
+    } catch {
+      raiseSyncAlert("Sync paused. Check the event log and period before retrying. Pending events are kept.");
+    } finally {
+      setIsFlushing(false);
+      await refreshQueue().catch(() => raiseSyncAlert("Cannot read local events. Check browser storage."));
     }
-    // No score patch here either — and this one was worse than a race, it was
-    // a straight double-count. Replaying each queued event fires the ledger
-    // trigger, which recomputes the score INCLUDING those events. The old code
-    // then re-read that already-correct score and added the same deltas on top,
-    // so reconnecting after logging three offline goals published six.
-    //
-    // The trigger's ledger sum is the only writer; the realtime subscription
-    // delivers the result. See the longer note in logEvent().
-    setIsFlushing(false);
+    return confirmed;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [match.id, scorerToken, supabase, raiseSyncAlert]);
+  }, [match.id, isOnline, scorerToken, supabase, refreshQueue, raiseSyncAlert]);
 
   useEffect(() => {
-    if (isOnline) flushQueue();
-  }, [isOnline, flushQueue]);
+    void flushQueue();
+    const sync = () => { if (document.visibilityState === "visible") void flushQueue(); };
+    document.addEventListener("visibilitychange", sync);
+    return () => document.removeEventListener("visibilitychange", sync);
+  }, [flushQueue]);
+
+  async function resolveQueued(remove: boolean) {
+    if (!review?.id || isFlushing) return;
+    if (remove) {
+      if (!confirm("Remove this local entry only? Verify the official record first. This cannot be undone.")) return;
+      try { await withQueueLock(match.id, () => dequeue(review.id!)); }
+      catch { raiseSyncAlert("Unable to update local storage."); return; }
+      window.location.reload();
+    } else {
+      if (review.attempted && !confirm("Check the match log first. Retry only if this event is missing.")) return;
+      await flushQueue(review.id);
+    }
+  }
 
   // Basketball attempt funnel. One button per shot value opens this; the
   // outcome answer then routes on to the zone map (2PT/3PT) or straight to the
@@ -520,7 +519,14 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
       .eq("match_id", match.id)
       .order("created_at", { ascending: false })
-      .then(({ data }) => setEvents((data ?? []) as MatchEvent[]));
+      .then(({ data, error }) => {
+        if (error || !data) return;
+        const rows = data as MatchEvent[];
+        setEvents(prev => {
+          const ids = new Set(rows.flatMap(e => [e.id, (e.details as Record<string, unknown> | null)?.client_event_id]));
+          return [...prev.filter(e => e.match_id === match.id && !ids.has(e.id)), ...rows];
+        });
+      });
   }, [match.id, supabase]);
 
   // Resolve each side's goalkeeper from the submitted lineup so "+ Save" can
@@ -636,10 +642,8 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
    * caller aborts without pretending the state changed.
    */
   async function commitControl(patch: Record<string, unknown>): Promise<boolean> {
-    if (!isOnline) {
-      raiseSyncAlert("You're offline — match control (start, end period, next period) needs a connection. Reconnect, then try again.");
-      return false;
-    }
+    const reason = await controlBlockReason(match.id, isOnline);
+    if (reason) { raiseSyncAlert(reason); return false; }
     const { error } = await patchMatch(patch);
     if (error) {
       raiseSyncAlert(`That didn't save: ${error.message}. Nothing changed — check your connection and retry.`);
@@ -756,19 +760,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
 
     if (canEndMatch) {
       if (!confirm("End the match? This will finalize the score.")) return;
-      setSaving(true);
-      const ok = await commitControl({
-        status: "finished",
-        clock_running: false,
-        finished_at: new Date().toISOString(),
-      });
-      if (!ok) { setSaving(false); return; }
-      await logSystemEvent("match_end");
-      notifyMatchEnded(notifyTarget);
-      generateRecapCard(notifyTarget);
-      advanceCompetitions();
-      setSaving(false);
-      router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
+      await finishGame();
       return;
     }
     setSaving(true);
@@ -797,17 +789,6 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     setSaving(false);
   }
 
-  /**
-   * Fire-and-forget: once a match is final, let the competition lifecycle catch
-   * up — seed the cup/Champions League if this was the last league fixture, and
-   * schedule any bracket tie whose teams have just resolved. Never blocks the
-   * scorer; a failure here only means the admin has to press "Advance
-   * competitions" manually.
-   *
-   * The route runs service-role (tournament_nodes is admin-only RLS) and so
-   * re-checks this device's own write access to THIS match before doing
-   * anything — hence passing the match id and, on the token path, the token.
-   */
   function advanceCompetitions() {
     if (!match.season_id) return;
     postCompetitionSync(notifyTarget, match.season_id);
@@ -993,7 +974,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       Object.keys(detailParts).length > 0 ? detailParts : null;
 
     // ── Optimistic apply ────────────────────────────────────────────────
-    const tempId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const tempId = `optimistic-${crypto.randomUUID()}`;
     const optimistic: MatchEvent = {
       id: tempId,
       match_id: match.id,
@@ -1032,120 +1013,27 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       setSaving(false);
     };
 
-    // Phase G: If offline, persist to IndexedDB queue and return early.
-    // The optimistic UI update above already ran, so the scorer sees immediate feedback.
-    if (!isOnline) {
-      await enqueue({
-        tempId,
-        matchId: match.id,
-        payload: {
-          match_id: match.id,
-          event_type: eventType.type,
-          team_id: teamId,
-          player_id: player?.id ?? null,
-          assist_player_id: assistPlayer?.id ?? null,
-          period,
-          match_minute: currentFootballMinute({
-            periodStartedAt: match.period_start_time ?? match.started_at,
-            currentPeriod: period,
-            periodLengthMinutes: footballPeriodLengthMinutes(match),
-          }),
-          details,
-        },
-        scoreEffect: affectsScore ? { isHome: creditsHome, value: eventType.score_value } : null,
-        createdAt: new Date().toISOString(),
-      });
-      setQueueSize((prev) => prev + 1);
+    const queued: QueuedEvent = {
+      tempId, matchId: match.id, createdAt: optimistic.created_at,
+      scoreEffect: affectsScore ? { isHome: creditsHome, value: eventType.score_value } : null,
+      payload: {
+        match_id: match.id, event_type: eventType.type, team_id: teamId,
+        player_id: player?.id ?? null, assist_player_id: assistPlayer?.id ?? null,
+        period, match_minute: optimistic.match_minute ?? null, details,
+      },
+    };
+    // Commit locally before attempting a network write, including when the
+    // browser still reports online during a connectivity interruption.
+    try {
+      await enqueue(queued);
+    } catch {
+      rollback("Local save failed. Check browser storage before entering this event again.");
+      return;
+    }
+    if (!await flushQueue(undefined, tempId)) {
       setSaving(false);
       return;
     }
-
-    // ── Backend business-logic check: a period-close token committed for
-    // this period (e.g. another device already ended the quarter) rejects
-    // late score packets. Verify against the server, not local state.
-    if (affectsScore) {
-      const { data: closers, error: checkError } = await supabase
-        .from("match_events")
-        .select("id, event_type, period")
-        .eq("match_id", match.id)
-        .eq("period", period)
-        .in("event_type", PERIOD_CLOSE_TYPES)
-        .limit(1);
-      if (checkError) {
-        rollback("Sync check failed — event rolled back. Verify your connection and retry.");
-        return;
-      }
-      if (closers && closers.length > 0) {
-        rollback(
-          `Rejected: ${eventType.label ?? eventType.type} arrived after the period-end token was committed. State rolled back.`
-        );
-        return;
-      }
-    }
-
-    // ── Commit ──────────────────────────────────────────────────────────
-    const { data: inserted, error: insertError } = await insertMatchEvent({
-      match_id: match.id,
-      event_type: eventType.type,
-      team_id: teamId,
-      player_id: player?.id || null,
-      assist_player_id: assistPlayer?.id || null,
-      period,
-      match_minute: currentFootballMinute({
-        periodStartedAt: match.period_start_time ?? match.started_at,
-        currentPeriod: period,
-        periodLengthMinutes: footballPeriodLengthMinutes(match),
-      }),
-      details,
-    });
-
-    if (insertError || !inserted) {
-      rollback(
-        insertError?.message
-          ? `Sync failed: ${insertError.message}. Event rolled back.`
-          : "Sync failed — event rolled back."
-      );
-      return;
-    }
-
-    // Swap the optimistic ghost for the confirmed server row (dedupe against
-    // the realtime channel which may have already delivered it).
-    setEvents((prev) => {
-      const withoutGhost = prev.filter((e) => e.id !== tempId);
-      return withoutGhost.some((e) => e.id === inserted.id)
-        ? withoutGhost
-        : [inserted as MatchEvent, ...withoutGhost];
-    });
-
-    // ── The score is NOT written from here. Deliberately. ────────────────────
-    //
-    // `trg_update_match_score` (a SECURITY DEFINER trigger on match_events)
-    // recomputes home_score/away_score by SUMMING THE WHOLE LEDGER the instant
-    // the insert above lands. It is the single authority, and it is always
-    // right by construction.
-    //
-    // This used to *also* patch the score from the client, as
-    // `prevScores.home + score_value` — a value derived from a snapshot taken
-    // before the insert. With the 3-device split that is a lost-update race:
-    //
-    //   Home device reads score 10–8, logs a 2pt basket.
-    //   Away device reads score 10–8, logs a free throw.
-    //   Trigger (correct, ledger-derived): 12–9.
-    //   Home device then patches its stale arithmetic: 12–8.  ← away's point gone
-    //
-    // The public scoreboard silently loses points, and stays wrong until some
-    // other event happens to fire the trigger again. Removing the patch closes
-    // the race with no loss of function: optimistic local state still updates
-    // instantly for the scorer, and the authoritative value arrives over the
-    // realtime `matches` subscription a moment later.
-    //
-    // Volleyball is the one sport whose score the trigger does not derive (it
-    // short-circuits on sport slug, because sets are not a ledger sum) — and
-    // volleyball never reaches this component; it has its own console.
-
-    // A converted shootout kick is a `penalty_scored` too, but it is not a
-    // goal — pushing "GOAL!" to every follower for each of ten kicks would be
-    // both wrong and a notification storm.
     if (
       sport.slug === "football" &&
       GOAL_EVENT_TYPES.has(eventType.type) &&
@@ -1169,6 +1057,10 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   // the old code query-only, so undo was impossible with no signal. A locally
   // queued event (still an optimistic ghost) is simply dropped from the queue.
   async function undoLast() {
+    if (review || isFlushing) {
+      raiseSyncAlert("Review pending events before undoing a saved event.");
+      return;
+    }
     if (!confirm("Void the most recent event?")) return;
     setSaving(true);
 
@@ -1401,19 +1293,37 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     if (!confirm(
       `End the match? ${winnerName} win ${shootoutState.homeScore}-${shootoutState.awayScore} on penalties.`
     )) return;
+    await finishGame();
+  }
+
+  const finishing = useRef(false);
+  async function finishGame() {
+    if (finishing.current || saving) return;
+    finishing.current = true;
     setSaving(true);
-    const ok = await commitControl({
-      status: "finished",
-      clock_running: false,
-      finished_at: new Date().toISOString(),
-    });
-    if (!ok) { setSaving(false); return; }
-    await logSystemEvent("match_end");
-    notifyMatchEnded(notifyTarget);
-    generateRecapCard(notifyTarget);
-    advanceCompetitions();
-    setSaving(false);
-    router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
+    try {
+      const reason = await controlBlockReason(match.id, isOnline);
+      if (reason) { raiseSyncAlert(reason); return; }
+      const response = await fetch("/api/matches/finish", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...notifyTarget, expected: expectedResult(match) }),
+      });
+      const result = await response.json();
+      if (!response.ok || result.finished !== true) {
+        raiseSyncAlert("Finish not confirmed. Refresh and verify the match, score and permissions.");
+        return;
+      }
+      setMatch(prev => ({ ...prev, status: "finished", clock_running: false }));
+      if (result.pending?.length) {
+        window.alert("Result saved. Ask an admin to check: " + result.pending.join(", ") + ".");
+      }
+      router.push(isRoleScoped ? `/match/${match.id}` : "/admin");
+    } catch {
+      raiseSyncAlert("No confirmation received. Refresh and check the match before trying again.");
+    } finally {
+      setSaving(false);
+      finishing.current = false;
+    }
   }
 
   // Seed each team's on-court 5 once — from the submitted lineup if present,
@@ -1541,7 +1451,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     isBasketball, isVolleyball, isLive, isBasketballTiedAtEnd,
     sportPeriodsCount, sportPeriodsName, sportEventTypes,
     // Alerts / connectivity
-    syncAlert, setSyncAlert, ejectionAlert, setEjectionAlert, isOnline, queueSize, isFlushing,
+    syncAlert, setSyncAlert, ejectionAlert, setEjectionAlert, isOnline, queueSize, isFlushing, review, resolveQueued,
     // Saving / generic pickers
     saving, pending, setPending, pendingAssist, setPendingAssist, pendingSubOut, setPendingSubOut,
     editingEvent, setEditingEvent, reattributing, setReattributing,

@@ -5,6 +5,7 @@ const DB_VERSION = 1;
 export interface QueuedEvent {
   id?: number;
   tempId: string;
+  attempted?: boolean;
   matchId: string;
   payload: {
     match_id: string;
@@ -34,15 +35,24 @@ function openDB(): Promise<IDBDatabase> {
   });
 }
 
-export async function enqueue(event: Omit<QueuedEvent, "id">): Promise<number> {
+async function changeQueue<T>(change: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    const req = tx.objectStore(STORE).add(event);
-    req.onsuccess = () => resolve(req.result as number);
-    req.onerror = () => reject(req.error);
-    tx.oncomplete = () => db.close();
-  });
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const req = change(tx.objectStore(STORE));
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error ?? new Error("Queue transaction aborted"));
+    });
+  } finally { db.close(); }
+}
+
+export async function enqueue(event: Omit<QueuedEvent, "id">): Promise<number> {
+  return Number(await changeQueue(store => store.add(event)));
+}
+
+export async function markAttempted(event: QueuedEvent) {
+  await changeQueue(store => store.put({ ...event, attempted: true }));
 }
 
 export async function getQueue(matchId: string): Promise<QueuedEvent[]> {
@@ -59,12 +69,5 @@ export async function getQueue(matchId: string): Promise<QueuedEvent[]> {
 }
 
 export async function dequeue(id: number): Promise<void> {
-  const db = await openDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, "readwrite");
-    const req = tx.objectStore(STORE).delete(id);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error);
-    tx.oncomplete = () => db.close();
-  });
+  await changeQueue(store => store.delete(id));
 }

@@ -62,6 +62,13 @@ export function BasketballScorerConsole(props: ScorerProps) {
         </div>
       )}
 
+      {e.review && !e.isFlushing && (
+        <div role="status" className="flex flex-wrap items-center justify-center gap-2 bg-amber-400/10 px-3 py-2 text-xs text-amber-200">
+          <span>{e.queueSize} pending · Period {e.review.payload.period} · {e.review.payload.team_id === e.match.home_team_id ? "Home" : "Away"} · {e.review.payload.event_type.replaceAll("_", " ")}</span>
+          {e.isOnline && <button className="rounded border border-amber-300 px-3 py-2 font-bold" onClick={() => e.resolveQueued(false)}>Retry sync</button>}
+          <button className="rounded px-3 py-2 underline" onClick={() => e.resolveQueued(true)}>Remove local entry</button>
+        </div>
+      )}
       {(!e.isOnline || e.isFlushing) && (
         <div
           role="status"
