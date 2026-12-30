@@ -51,7 +51,7 @@ export function useDisplayMatch(matchId: string) {
       try {
         const { data, error } = await client.from("matches").select(fields)
           .eq("id", matchId)
-          .in("events.event_type", ["goal", "own_goal", "penalty_scored", "penalty_miss", "penalty_missed", "foul", "technical_foul"])
+          .in("events.event_type", ["goal", "own_goal", "penalty_scored", "penalty_miss", "penalty_missed", "yellow_card", "red_card", "foul", "technical_foul"])
           .is("events.voided_at", null)
           .abortSignal(controller.signal).maybeSingle<DisplayMatch>();
         if (stopped || controller.signal.aborted || error) {

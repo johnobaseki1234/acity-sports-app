@@ -1,3 +1,4 @@
+import { isShootoutKick } from "@/lib/football/matchPhases";
 /**
  * Team-level match statistics — pure, derived from the existing event ledger.
  *
@@ -131,6 +132,7 @@ export function benchPoints(
     if (ev.voided_at) continue;
     if (ev.team_id !== teamId || !ev.player_id) continue;
     if (starters.has(ev.player_id)) continue;
+    if (sport.slug === "football" && isShootoutKick(ev)) continue;
     pts += scoreValueFor(sport, ev.event_type);
   }
   return pts;
@@ -162,7 +164,9 @@ export function computeLeadProgression(
   homeTeamId: string,
   awayTeamId: string
 ): LeadProgression {
-  const chronological = reconcileMatchEvents(events, "asc").filter((e) => !e.voided_at);
+  const chronological = reconcileMatchEvents(events, "asc").filter(
+    e => !e.voided_at && !(sport.slug === "football" && isShootoutKick(e))
+  );
 
   let home = 0;
   let away = 0;

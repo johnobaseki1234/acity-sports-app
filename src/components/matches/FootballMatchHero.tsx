@@ -12,7 +12,7 @@ import { buildKeyIncidents, wentToExtraTime, type KeyIncident } from "@/lib/foot
 import { footballPeriodLengthMinutes } from "@/lib/utils/matchClock";
 import { buildShootout } from "@/lib/football/matchPhases";
 import { matchCompetitionName } from "@/lib/competitions/labels";
-import { getShootoutScore, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
+import { getShootoutScore, resolveMatchResult } from "@/lib/utils/matchResult";
 
 type Props = {
   match: HeaderMatch;
@@ -26,7 +26,7 @@ type Props = {
 
 type SummaryItem = {
   id: string;
-  kind: KeyIncident["kind"] | "shootout_goal";
+  kind: KeyIncident["kind"];
   minute: string;
   period: number;
   primaryName: string;
@@ -70,36 +70,8 @@ export function FootballMatchHero({
   const result = resolveMatchResult(match);
   const homeWon = match.status === "finished" && result.winnerId === match.home_team_id;
   const awayWon = match.status === "finished" && result.winnerId === match.away_team_id;
-  const penaltyText = match.status === "finished" ? penaltyWinnerText(match) : null;
-
-  const homeSummary = useMemo(
-    () => [
-      ...buildTeamSummary(incidents, "home"),
-      ...(shootout?.home.map((kick) => ({
-        id: kick.id,
-        kind: kick.scored ? "shootout_goal" as const : "penalty_miss" as const,
-        minute: "PENS",
-        period: 5,
-        primaryName: kick.playerName ?? "Unknown",
-        suffix: kick.scored ? "PEN" : "MISS",
-      })) ?? []),
-    ],
-    [incidents, shootout]
-  );
-  const awaySummary = useMemo(
-    () => [
-      ...buildTeamSummary(incidents, "away"),
-      ...(shootout?.away.map((kick) => ({
-        id: kick.id,
-        kind: kick.scored ? "shootout_goal" as const : "penalty_miss" as const,
-        minute: "PENS",
-        period: 5,
-        primaryName: kick.playerName ?? "Unknown",
-        suffix: kick.scored ? "PEN" : "MISS",
-      })) ?? []),
-    ],
-    [incidents, shootout]
-  );
+  const homeSummary = buildTeamSummary(incidents, "home");
+  const awaySummary = buildTeamSummary(incidents, "away");
   const hasSummary = homeSummary.length > 0 || awaySummary.length > 0;
 
   return (
@@ -135,13 +107,8 @@ export function FootballMatchHero({
             </div>
           )}
           {displayedShootout && (
-            <span className="mt-1 whitespace-nowrap text-[10px] font-black uppercase tracking-wider text-fenrix-volt tabular-nums">
-              {displayedShootout.homeScore}-{displayedShootout.awayScore} pens
-            </span>
-          )}
-          {penaltyText && (
-            <span className="mt-1 max-w-[180px] text-[10px] font-black uppercase leading-tight tracking-wider text-fenrix-volt sm:max-w-[260px]">
-              {penaltyText}
+            <span className="mt-1 whitespace-nowrap text-xs font-black uppercase tracking-wider text-fenrix-volt tabular-nums sm:text-base">
+              {displayedShootout.homeScore}–{displayedShootout.awayScore} pens
             </span>
           )}
         </div>
@@ -152,7 +119,7 @@ export function FootballMatchHero({
       {hasSummary && (
         <>
           <span aria-hidden className="fx-rule-x" />
-          <div className="grid grid-cols-2 gap-x-2 py-1.5 sm:gap-x-6 sm:py-3">
+          <div className={`grid grid-cols-2 gap-x-2 py-1.5 sm:gap-x-6 sm:py-3 ${displayStatus ? "" : "max-h-[24dvh] overflow-y-auto"}`}>
             <EventSummary side="home" items={homeSummary} />
             <EventSummary side="away" items={awaySummary} />
           </div>
@@ -259,7 +226,9 @@ function StatusBadge({
   const status = match.status as string;
   const isBreak = status === "halftime";
   const label =
-    hasShootout
+    status === "finished" && hasShootout
+      ? "FT"
+      : hasShootout
       ? "PENS"
       : status === "live"
         ? match.current_period >= 5
@@ -317,11 +286,10 @@ function buildTeamSummary(incidents: KeyIncident[], side: "home" | "away"): Summ
       incident.kind === "goal" ||
       incident.kind === "own_goal" ||
       incident.kind === "penalty_scored" ||
-      incident.kind === "penalty_miss"
+      incident.kind === "yellow_card" ||
+      incident.kind === "red_card"
     )
-    .slice()
     .sort((a, b) => incidentCategory(a.kind) - incidentCategory(b.kind))
-    .slice(0, 3)
     .map((incident) => ({
       id: incident.id,
       kind: incident.kind,
@@ -337,7 +305,7 @@ function buildTeamSummary(incidents: KeyIncident[], side: "home" | "away"): Summ
 function incidentSuffix(incident: KeyIncident): string | undefined {
   if (incident.kind === "own_goal") return "OG";
   if (incident.kind === "penalty_scored") return "PEN";
-  if (incident.kind === "penalty_miss") return "MISS";
+  if (incident.kind === "red_card" || incident.kind === "yellow_card") return undefined;
   if (incident.period > 2) return "ET";
   return undefined;
 }
@@ -352,6 +320,8 @@ function EventSummary({ side, items }: { side: "home" | "away"; items: SummaryIt
       {items.map((item) => (
         <li key={item.id} className={`flex max-w-full items-start gap-x-1.5 ${side === "home" ? "flex-row-reverse" : ""}`}>
           <IncidentIcon kind={item.kind} />
+          {item.kind === "red_card" && <span className="sr-only">Red card</span>}
+          {item.kind === "yellow_card" && <span className="sr-only">Yellow card</span>}
           <span className="min-w-0 text-[10px] font-semibold leading-tight text-zinc-200 sm:text-xs">
             <span className="inline-flex max-w-full items-baseline gap-x-1">
               <span className="truncate">{item.primaryName}</span>
@@ -373,7 +343,6 @@ function EventSummary({ side, items }: { side: "home" | "away"; items: SummaryIt
 }
 
 function IncidentIcon({ kind }: { kind: SummaryItem["kind"] }) {
-  const type = kind === "shootout_goal" ? "penalty_scored" : kind;
   const color =
     kind === "yellow_card"
       ? "text-amber-300 fill-amber-300"
@@ -387,7 +356,7 @@ function IncidentIcon({ kind }: { kind: SummaryItem["kind"] }) {
 
   return (
     <span className={`mt-0.5 grid h-3.5 w-3.5 shrink-0 place-items-center sm:h-4 sm:w-4 ${color}`}>
-      <EventIcon type={type} className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.5} />
+      <EventIcon type={kind} className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.5} />
     </span>
   );
 }

@@ -1,3 +1,4 @@
+import { isShootoutKick } from "@/lib/football/matchPhases";
 /**
  * Play-by-play / match feed construction — pure, derived, no I/O.
  *
@@ -66,7 +67,9 @@ export function formatPlayByPlayLine(event: MatchEvent, sport: Sport): string {
 export function buildPlayByPlay(events: MatchEvent[], sport: Sport, match: Match): PlayByPlayRow[] {
   // Canonical oldest-first order by monotonic sequence, so the running score is
   // correct even if realtime/offline delivered events out of order.
-  const chronological = reconcileMatchEvents(events, "asc").filter((e) => !e.voided_at);
+  const chronological = reconcileMatchEvents(events, "asc").filter(
+    e => !e.voided_at && !(sport.slug === "football" && isShootoutKick(e))
+  );
   let home = 0;
   let away = 0;
   const withScores: PlayByPlayRow[] = chronological.map((event) => {

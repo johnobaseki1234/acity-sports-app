@@ -1,3 +1,4 @@
+import { isShootoutKick } from "@/lib/football/matchPhases";
 import type { MatchEvent, Sport } from "@/lib/supabase/types";
 import { scoreValueFor } from "@/lib/utils/singleGameStats";
 import { reconcileMatchEvents } from "@/lib/stats/reconciliation";
@@ -60,7 +61,9 @@ export function computeMomentum({
   homeTeamId: string;
   awayTeamId: string;
 }): Momentum {
-  const chronological = reconcileMatchEvents(events, "asc").filter((e) => !e.voided_at);
+  const chronological = reconcileMatchEvents(events, "asc").filter(
+    e => !e.voided_at && !(sport.slug === "football" && isShootoutKick(e))
+  );
 
   const points: MomentumPoint[] = [{ index: 0, period: 1, home: 0, away: 0, diff: 0 }];
   const periodBoundaries: PeriodBoundary[] = [];

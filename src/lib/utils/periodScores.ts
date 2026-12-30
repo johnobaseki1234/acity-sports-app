@@ -1,3 +1,4 @@
+import { isShootoutKick } from "@/lib/football/matchPhases";
 import type { MatchEvent } from "@/lib/supabase/types";
 
 export type PeriodScore = {
@@ -22,14 +23,15 @@ export function computePeriodScores({
   periodCount: number;
   sportSlug: string;
 }): PeriodScore[] {
-  const maxPeriod = events.reduce((max, e) => Math.max(max, e.period), periodCount);
+  const matchEvents = sportSlug === "football" ? events.filter(e => !isShootoutKick(e)) : events;
+  const maxPeriod = matchEvents.reduce((max, e) => Math.max(max, e.period), periodCount);
   const scores = new Map<number, { home: number; away: number }>();
 
   for (let p = 1; p <= maxPeriod; p++) {
     scores.set(p, { home: 0, away: 0 });
   }
 
-  for (const event of events) {
+  for (const event of matchEvents) {
     if (event.voided_at) continue; // voided ledger rows never count
     const points = scoringRules[event.event_type];
     if (points == null) continue;
