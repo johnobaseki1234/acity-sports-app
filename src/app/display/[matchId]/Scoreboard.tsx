@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { Maximize, Minimize } from "lucide-react";
-import { useDisplayMatch, type DisplayTeam } from "./useDisplayMatch";
+import { useDisplayMatch } from "./useDisplayMatch";
 import { displayClock } from "./clock";
+import { MatchHeader } from "@/components/matches/MatchHeader";
+import { matchCompetitionName } from "@/lib/competitions/labels";
+import { correctOwnGoals } from "@/lib/match/headerStats";
 import styles from "./display.module.css";
 
 function ScreenControls() {
@@ -51,52 +54,61 @@ function ScreenControls() {
   );
 }
 
-function Side({ team, score, side }: { team: DisplayTeam | null; score: number; side: string }) {
-  const [broken, setBroken] = useState("");
-  const name = team?.name || side;
-  const logo = team?.logo_url;
-  return (
-    <section className={styles.side} aria-label={side}>
-      {logo && logo !== broken ? (
-        // Team assets come from multiple public hosts and may be missing.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className={styles.crest} src={logo} referrerPolicy="no-referrer" alt="" onError={() => setBroken(logo)} />
-      ) : (
-        <div aria-hidden className={styles.crest}>{(team?.short_name || name).slice(0, 3).toUpperCase()}</div>
-      )}
-      <h2 className={styles.name} data-long={name.length > 20}>{name}</h2>
-      <strong className={styles.score}>{score ?? 0}</strong>
-    </section>
-  );
+// Size the actual Match Center header to the screen, including its goal list.
+function FitHeader({ children }: { children: React.ReactNode }) {
+  const frame = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const outer = frame.current!;
+    const inner = header.current!;
+    const fit = () => {
+      inner.style.transform = "scale(" + Math.min(outer.clientWidth / inner.offsetWidth, outer.clientHeight / inner.offsetHeight) + ")";
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(outer);
+    observer.observe(inner);
+    fit();
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={frame} className={styles.frame}><div ref={header} className={styles.header}>{children}</div></div>;
 }
 
 export function Scoreboard({ matchId }: { matchId: string }) {
   const { match, now, connected, stale } = useDisplayMatch(matchId);
+  const sport = match?.season?.sport;
   const clock = match && displayClock(match, now);
-  const status = stale ? "Stale · reconnecting" : !match ? "" :
-    match.status === "finished" ? "Final" : !connected ? "Periodic updates" :
-    match.status === "halftime" ? "Break" : match.status;
+  const live = match?.status === "live";
+  const playing = live || match?.status === "halftime";
+  const shootout = sport?.slug === "football" && (match?.current_period ?? 0) >= 5;
+  const status = match?.status === "finished" ? "Full time" : shootout ? "Penalties" :
+    !live ? (match?.status === "halftime" ? clock?.time : clock?.label) : stale ? "--:--" : clock?.time;
 
   return (
     <div className={styles.board}>
-      <header className={styles.bar}>
-        <h1 className={styles.brand}>FEN<span className="text-fenrix-volt">RIX</span></h1>
-        <div role="status" className={styles.state} data-warning={stale || !connected}>{status}</div>
+      <div className={styles.controls}>
+        <span role="status">{stale ? "Stale · reconnecting" : match && !connected ? "Periodic updates" : ""}</span>
         <ScreenControls />
-      </header>
-      {match && clock ? (
-        <div className={styles.field} data-wide={Math.max(match.home_score, match.away_score) >= 100}>
-          <Side team={match.home} score={match.home_score} side="Home" />
-          <div className={styles.center}>
-            <div className={styles.period}>{clock.label}</div>
-            <div className={styles.clock} data-long={clock.time.length > 5}>{stale ? "--:--" : clock.time}</div>
-            <div className={styles.sport}>{match.season?.sport?.slug}</div>
-          </div>
-          <Side team={match.away} score={match.away_score} side="Away" />
-        </div>
+      </div>
+      {match && sport && clock ? (
+        <FitHeader>
+          <MatchHeader
+            match={sport.slug === "football" ? correctOwnGoals(match, match.events) : match}
+            sport={sport}
+            isLive={playing}
+            events={match.events}
+            periodLabel={clock.label}
+            displayStatus={
+              <div className={styles.status}>
+                <strong>{status}</strong>
+                {playing && !shootout && <span>{clock.label}</span>}
+              </div>
+            }
+          />
+          <p className={styles.season}>{matchCompetitionName(match)}</p>
+        </FitHeader>
       ) : (
         <p className="m-auto text-center text-2xl font-bold">
-          {stale ? "Waiting for match data…" : match === null ? "Match unavailable" : "Loading scoreboard…"}
+          {stale ? "Waiting for match data…" : match === undefined ? "Loading scoreboard…" : "Match unavailable"}
         </p>
       )}
     </div>

@@ -8,7 +8,9 @@ import { RemoteImage } from "@/components/ui/RemoteImage";
 import { formatMatchDate, formatMatchTime, getStatusLabel } from "@/lib/utils/match";
 import { matchCompetitionName } from "@/lib/competitions/labels";
 import { FootballMatchHero } from "./FootballMatchHero";
-import type { Match, MatchEvent, Player, Sport, Team } from "@/lib/supabase/types";
+import { basketballFouls } from "@/lib/match/headerStats";
+import type { HeaderMatch, HeaderTeam } from "@/lib/match/headerStats";
+import type { MatchEvent, Player, Sport } from "@/lib/supabase/types";
 
 /**
  * MATCH HEADER — the sticky score strip and segmented tab rail.
@@ -36,15 +38,16 @@ export type MatchTab = "center" | "box" | "feed" | "lineups";
 type ScoreTone = "lead" | "trail" | "tie";
 
 type Props = {
-  match: Match;
-  sport: Sport;
+  match: HeaderMatch;
+  sport: Pick<Sport, "slug" | "periods">;
   isLive: boolean;
   periodLabel: string;
   currentPeriodScore?: { home: number; away: number } | null;
   standings?: Record<string, TeamRecord> | null;
   knockoutRound?: string | null;
-  tab: MatchTab;
-  onTabChange: (next: MatchTab) => void;
+  tab?: MatchTab;
+  onTabChange?: (next: MatchTab) => void;
+  displayStatus?: React.ReactNode;
   /** Football only — drives the key-incident ticker in the broadcast hero. */
   events?: MatchEvent[];
   /** Both squads, used to resolve assist names (match_events joins only the
@@ -83,7 +86,7 @@ function MetaRun({ parts, className = "" }: { parts: (string | number | false | 
   );
 }
 
-function TeamCrest({ team }: { team?: Team }) {
+function TeamCrest({ team }: { team?: HeaderTeam }) {
   const color = team?.primary_color ?? "#3f3f46";
   const glow = { boxShadow: `0 0 0 1px ${color}44, 0 6px 20px -8px ${color}` };
 
@@ -118,6 +121,7 @@ export function MatchHeader({
   knockoutRound = null,
   tab,
   onTabChange,
+  displayStatus,
   events = [],
   roster = [],
 }: Props) {
@@ -126,7 +130,7 @@ export function MatchHeader({
   const isVolleyball = sport?.slug === "volleyball";
 
   return (
-    <div className="sticky top-16 z-30">
+    <div className={displayStatus ? "w-full" : "sticky top-16 z-30"}>
       <div className="relative overflow-hidden rounded-2xl border border-[color:var(--fenrix-line)] bg-fenrix-charcoal text-white shadow-lg">
         {/* Football gets the dedicated broadcast hero: crest-led scoreline,
             compact state badge and a key-incident ticker driven by the event
@@ -134,6 +138,7 @@ export function MatchHeader({
             their headers are deliberately out of scope for that redesign. */}
         {isFootball ? (
           <FootballMatchHero
+            displayStatus={displayStatus}
             match={match}
             events={events}
             roster={roster}
@@ -147,7 +152,7 @@ export function MatchHeader({
               matchday, which is meaningless in a cup. All values are dynamic.
               The venue is dropped on phones: it is the least-scanned item here
               and routinely wrapped the line to two rows. */}
-          <div className="mb-1.5 flex items-center justify-center gap-2 px-2 sm:mb-2">
+          {!displayStatus && <div className="mb-1.5 flex items-center justify-center gap-2 px-2 sm:mb-2">
             <SportIcon slug={sport?.slug} className="h-3 w-3 shrink-0 text-zinc-500 sm:h-3.5 sm:w-3.5" />
             <MetaRun
               className="fx-meta min-w-0 sm:hidden"
@@ -164,22 +169,23 @@ export function MatchHeader({
                 match.venue,
               ]}
             />
-          </div>
+          </div>}
 
           {/* Status + clock */}
           <div className="mb-1.5 flex items-center justify-center gap-3 sm:mb-2">
-            {isLive ? (
+            {displayStatus ?? (isLive && match.status === "live" ? (
               // No running match clock — a wall-time counter drifts from real
               // game time and misleads. Show LIVE + the period only.
               <LiveStatus periodLabel={match.current_period > 0 ? periodLabel : null} />
             ) : (
               <StatusChip tone="neutral">{getStatusLabel(match.status)}</StatusChip>
-            )}
+            ))}
           </div>
 
           {/* Teams & score */}
           {isBasketball ? (
-            <ScoreHero match={match} standings={standings} isLive={isLive} variant="basketball" />
+            <ScoreHero match={match} standings={standings} isLive={isLive} variant="basketball"
+              fouls={isLive || match.status === "finished" ? basketballFouls(match, events, sport.periods?.count || 4) : undefined} />
           ) : (
             <ScoreHero
               match={match}
@@ -198,7 +204,7 @@ export function MatchHeader({
         </div>
         )}
 
-        {/* Segmented control — hairline rule above, not a heavier border. */}
+        {onTabChange && <>
         <div aria-hidden className="fx-rule-x relative" />
         {/* Labels shorten on phones so all four tabs stay on ONE line — the
             full labels wrapped to two rows at 320px, making the rail 56px tall
@@ -220,6 +226,7 @@ export function MatchHeader({
           />
           <TabButton label="Feed" fullLabel="Play-by-Play" active={tab === "feed"} onClick={() => onTabChange("feed")} />
         </div>
+        </>}
       </div>
     </div>
   );
@@ -289,8 +296,10 @@ function ScoreHero({
   isLive,
   variant,
   subScore = null,
+  fouls,
 }: {
-  match: Match;
+  fouls?: ReturnType<typeof basketballFouls>;
+  match: HeaderMatch;
   standings?: Record<string, TeamRecord> | null;
   isLive: boolean;
   variant: "basketball" | "football" | "generic";
@@ -338,6 +347,17 @@ function ScoreHero({
         <TeamSide team={match.away_team} record={awayRecord} align="left" variant={variant} />
       </div>
 
+      {fouls && (
+        <div className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs font-bold tabular-nums sm:text-sm">
+          <span className="text-right" aria-label="Home team fouls">
+            {isLive && fouls.homeBonus && <span className="mr-2 text-fenrix-volt">BONUS</span>}{fouls.home}
+          </span>
+          <span className="text-zinc-400">Team fouls · {match.current_period > 4 ? "Q4 + OT" : "Q" + (match.current_period || 1)}</span>
+          <span aria-label="Away team fouls">
+            {fouls.away}{isLive && fouls.awayBonus && <span className="ml-2 text-fenrix-volt">BONUS</span>}
+          </span>
+        </div>
+      )}
       {/* Timeouts — shown once, muted, never duplicated beneath each team. */}
       {variant === "basketball" &&
         isLive &&
@@ -392,7 +412,7 @@ function TeamSide({
   align,
   variant,
 }: {
-  team?: Team;
+  team?: HeaderTeam;
   record?: TeamRecord;
   align: "left" | "right";
   variant: "basketball" | "football" | "generic";

@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import type { Match, MatchEvent, Sport, Team } from "@/lib/supabase/types";
+import { TEAM_FOUL_LIMIT, TEAM_FOUL_TYPES } from "@/lib/match/headerStats";
 import { computePeriodScores } from "@/lib/utils/periodScores";
 import { countTeamEvents, computeLeadProgression, foulsByPeriod } from "@/lib/match/teamStats";
 import { computeMomentum, hasMomentum } from "@/lib/match/momentum";
@@ -29,9 +30,6 @@ type Props = {
   awayTeam?: Team;
   events: MatchEvent[];
 };
-
-/** FIBA bonus threshold — 5 team fouls inside a quarter. */
-const BONUS_THRESHOLD = 5;
 
 export function BasketballMatchSummary({
   match,
@@ -82,8 +80,8 @@ export function BasketballMatchSummary({
   );
   const periods = played.map((p) => p.period);
 
-  const homeFouls = foulsByPeriod(live, homeTeam?.id, ["foul"], periods);
-  const awayFouls = foulsByPeriod(live, awayTeam?.id, ["foul"], periods);
+  const homeFouls = foulsByPeriod(live, homeTeam?.id, TEAM_FOUL_TYPES, periods);
+  const awayFouls = foulsByPeriod(live, awayTeam?.id, TEAM_FOUL_TYPES, periods);
 
   if (live.length === 0) return null;
 
@@ -162,11 +160,11 @@ export function BasketballMatchSummary({
               awayName={awayTeam?.short_name ?? "Away"}
               homeFouls={homeFouls}
               awayFouls={awayFouls}
-              homeTotal={countTeamEvents(live, homeTeam?.id, ["foul"])}
-              awayTotal={countTeamEvents(live, awayTeam?.id, ["foul"])}
+              homeTotal={countTeamEvents(live, homeTeam?.id, TEAM_FOUL_TYPES)}
+              awayTotal={countTeamEvents(live, awayTeam?.id, TEAM_FOUL_TYPES)}
             />
             <p className="text-[10px] font-medium text-zinc-600">
-              Highlighted quarters reached {BONUS_THRESHOLD} team fouls (bonus).
+              Highlighted quarters reached {TEAM_FOUL_LIMIT} team fouls. The opponent gets the bonus.
             </p>
           </div>
         </Block>
@@ -333,7 +331,7 @@ function FoulRow({
       </td>
       {periods.map((p) => {
         const n = fouls[p.period] ?? 0;
-        const bonus = n >= BONUS_THRESHOLD;
+        const bonus = n >= TEAM_FOUL_LIMIT;
         return (
           <td key={p.period} className="px-1.5 py-2.5 text-center">
             <span

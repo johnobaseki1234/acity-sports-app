@@ -1,4 +1,5 @@
 import { expectedResult } from "./finish";
+import { correctOwnGoals } from "@/lib/match/headerStats";
 import { controlBlockReason } from "./controlGate";
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -113,7 +114,10 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     role === "home" ? ["home"] : role === "away" ? ["away"] : role === "official" ? [] : ["home", "away"];
   const isRoleScoped = role !== "full";
 
-  const [match, setMatch] = useState(initialMatch);
+  const [storedMatch, setMatch] = useState(initialMatch);
+  const [events, setEvents] = useState<MatchEvent[]>([]);
+  const match = useMemo(() => sport.slug === "football" ? correctOwnGoals(storedMatch, events) : storedMatch,
+    [storedMatch, events, sport.slug]);
 
   /** Identifies this device to the service-role API routes. The authenticated
    *  path is proven by the session cookie; the anonymous /score/[token] path
@@ -212,7 +216,6 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     flashTimer.current = setTimeout(() => setFlashKey((k) => (k === key ? null : k)), 260);
   }, []);
   useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
-  const [events, setEvents] = useState<MatchEvent[]>([]);
   const [pending, setPending] = useState<PendingEvent | null>(null);
   const [pendingAssist, setPendingAssist] = useState<{
     scorer: Player;
@@ -1299,6 +1302,10 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   const finishing = useRef(false);
   async function finishGame() {
     if (finishing.current || saving) return;
+    if (match !== storedMatch) {
+      raiseSyncAlert("Own goal credited to the wrong team in the saved score. Verify the official result before finishing.");
+      return;
+    }
     finishing.current = true;
     setSaving(true);
     try {

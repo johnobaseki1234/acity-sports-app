@@ -7,6 +7,7 @@ import { BackButton } from "@/components/ui/BackButton";
 import { createClient } from "@/lib/supabase/client";
 import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport } from "@/lib/supabase/types";
 import { computePeriodScores } from "@/lib/utils/periodScores";
+import { correctOwnGoals } from "@/lib/match/headerStats";
 import { EventIcon } from "@/components/ui/EventIcon";
 import { PlayerDrawer } from "@/components/matches/PlayerDrawer";
 import { BoxScore } from "@/components/matches/BoxScore";
@@ -47,8 +48,10 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
   const supabase = createClient();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [match, setMatch] = useState(initialMatch);
+  const [storedMatch, setMatch] = useState(initialMatch);
   const [events, setEvents] = useState<MatchEvent[]>(initialEvents);
+  const match = useMemo(() => sport.slug === "football" ? correctOwnGoals(storedMatch, events) : storedMatch,
+    [storedMatch, events, sport.slug]);
   const [lineups, setLineups] = useState<MatchLineup[]>(initialLineups);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
 

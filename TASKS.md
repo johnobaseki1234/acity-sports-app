@@ -32,6 +32,9 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] Reuse Match Center headers on the public display with competition name, added time, basketball live indicator, team fouls and opponent bonus. Checked 299 tests, production build and Chrome demos.
+- [x] Correct reversed own-goal totals in the scorer, Match Center and display when the event ledger confirms the error. Simulated Home own goal, wrong server echo and Undo showed 0–1, 0–1 and 0–0.
+- [ ] High and owner approval required for the [database own-goal review](docs/own-goal-review.md). Verify the deployed trigger before applying changes or reconciling results. Finalization is blocked when saved totals disagree with the correction.
 - [x] Football team foul button and match totals, no player attribution. Basketball foul controls unchanged.
 - Verified branch build and 292 tests. Chrome used simulated writes for offline reload and replay. No production deployment for these changes.
 - [ ] Total passes

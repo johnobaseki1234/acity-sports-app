@@ -1,23 +1,28 @@
 import { useEffect, useState } from "react";
 import { createPublicClient } from "@/lib/supabase/public";
-import type { Match, Sport, Team } from "@/lib/supabase/types";
+import type { Match, MatchEvent, Sport, Team } from "@/lib/supabase/types";
 
-export type DisplayTeam = Pick<Team, "name" | "short_name" | "logo_url">;
+type DisplayTeam = Pick<Team, "name" | "short_name" | "logo_url" | "primary_color" | "id">;
 export type DisplayMatch = Pick<Match,
+  "stage" | "scheduled_at" | "home_team_id" | "away_team_id" |
   "status" | "current_period" | "period_start_time" | "started_at" | "clock_running" |
   "period_length_minutes" | "home_score" | "away_score" | "home_shootout_score" | "away_shootout_score"
 > & {
-  home: DisplayTeam | null;
-  away: DisplayTeam | null;
-  season: { sport: Pick<Sport, "slug" | "periods"> | null } | null;
+  home_team?: DisplayTeam;
+  away_team?: DisplayTeam;
+  season: { name: string; sport: Pick<Sport, "slug" | "periods"> | null } | null;
+  events: MatchEvent[];
 };
 
 const fields = `
   status,current_period,period_start_time,started_at,clock_running,period_length_minutes,
   home_score,away_score,home_shootout_score,away_shootout_score,
-  home:teams!matches_home_team_id_fkey(name,short_name,logo_url),
-  away:teams!matches_away_team_id_fkey(name,short_name,logo_url),
-  season:seasons(sport:sports(slug,periods))
+  stage,scheduled_at,home_team_id,away_team_id,
+  home_team:teams!matches_home_team_id_fkey(id,name,short_name,logo_url,primary_color),
+  away_team:teams!matches_away_team_id_fkey(id,name,short_name,logo_url,primary_color),
+  season:seasons(name,sport:sports(slug,periods)),
+  events:match_events(id,event_type,team_id,period,match_minute,voided_at,created_at,
+    player:players!match_events_player_id_fkey(name))
 `;
 
 export function useDisplayMatch(matchId: string) {
@@ -45,7 +50,10 @@ export function useDisplayMatch(matchId: string) {
       const timeout = setTimeout(() => controller.abort(), 9000);
       try {
         const { data, error } = await client.from("matches").select(fields)
-          .eq("id", matchId).abortSignal(controller.signal).maybeSingle<DisplayMatch>();
+          .eq("id", matchId)
+          .in("events.event_type", ["goal", "own_goal", "penalty_scored", "penalty_miss", "penalty_missed", "foul", "technical_foul"])
+          .is("events.voided_at", null)
+          .abortSignal(controller.signal).maybeSingle<DisplayMatch>();
         if (stopped || controller.signal.aborted || error) {
           if (!stopped) setFailed(true);
           return;
@@ -79,6 +87,9 @@ export function useDisplayMatch(matchId: string) {
     const channel = client.channel("display-" + matchId)
       .on("postgres_changes", {
         event: "UPDATE", schema: "public", table: "matches", filter: "id=eq." + matchId,
+      }, refresh)
+      .on("postgres_changes", {
+        event: "*", schema: "public", table: "match_events", filter: "match_id=eq." + matchId,
       }, refresh)
       .subscribe(status => {
         if (stopped) return;

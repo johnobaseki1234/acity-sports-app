@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Radio } from "lucide-react";
 import { EventIcon } from "@/components/ui/EventIcon";
 import { RemoteImage } from "@/components/ui/RemoteImage";
-import type { Match, MatchEvent, Player, Team } from "@/lib/supabase/types";
+import type { HeaderMatch, HeaderTeam } from "@/lib/match/headerStats";
+import type { MatchEvent, Player } from "@/lib/supabase/types";
 import { formatMatchDate, formatMatchTime } from "@/lib/utils/match";
 import { buildKeyIncidents, wentToExtraTime, type KeyIncident } from "@/lib/football/keyIncidents";
 import { footballPeriodLengthMinutes } from "@/lib/utils/matchClock";
@@ -14,12 +15,13 @@ import { matchCompetitionName } from "@/lib/competitions/labels";
 import { getShootoutScore, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 
 type Props = {
-  match: Match;
+  match: HeaderMatch;
   events: MatchEvent[];
   roster: Player[];
   isLive: boolean;
   periodLabel: string;
   knockoutRound?: string | null;
+  displayStatus?: React.ReactNode;
 };
 
 type SummaryItem = {
@@ -39,6 +41,7 @@ export function FootballMatchHero({
   roster,
   isLive,
   knockoutRound = null,
+  displayStatus,
 }: Props) {
   const incidents = useMemo(
     () =>
@@ -101,17 +104,17 @@ export function FootballMatchHero({
 
   return (
     <div className="relative flex w-full flex-col px-3 pt-2 sm:px-5 sm:pt-3">
-      <CompetitionMeta
+      {!displayStatus && <CompetitionMeta
         season={matchCompetitionName(match)}
         matchday={knockoutRound ?? (match.matchday ? `Matchday ${match.matchday}` : null)}
         venue={match.venue}
-      />
+      />}
 
       <div className="grid grid-cols-[minmax(0,0.78fr)_auto_minmax(0,0.78fr)] items-center gap-x-1.5 py-1.5 sm:gap-x-5 sm:py-3">
         <TeamColumn team={match.home_team} align="right" won={homeWon} lost={awayWon} />
 
         <div className="flex min-w-[88px] shrink-0 flex-col items-center text-center sm:min-w-[144px]">
-          <StatusBadge match={match} isLive={isLive} extraTime={extraTime} hasShootout={Boolean(displayedShootout)} />
+          {displayStatus ?? <StatusBadge match={match} isLive={isLive} extraTime={extraTime} hasShootout={Boolean(displayedShootout)} />}
           {showScore ? (
             <div
               role={isLive ? "status" : undefined}
@@ -191,7 +194,7 @@ function CompetitionMeta({
   );
 }
 
-function TeamColumn({ team, align, won, lost }: { team?: Team; align: "left" | "right"; won?: boolean; lost?: boolean }) {
+function TeamColumn({ team, align, won, lost }: { team?: HeaderTeam; align: "left" | "right"; won?: boolean; lost?: boolean }) {
   const color = team?.primary_color ?? "#3f3f46";
   const alignment = align === "right" ? "items-end text-right" : "items-start text-left";
   const hasBadge = Boolean(team?.logo_url);
@@ -248,7 +251,7 @@ function StatusBadge({
   extraTime,
   hasShootout,
 }: {
-  match: Match;
+  match: HeaderMatch;
   isLive: boolean;
   extraTime: boolean;
   hasShootout: boolean;

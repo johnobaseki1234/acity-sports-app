@@ -10,12 +10,13 @@ vi.mock("@/lib/supabase/public", () => ({ createPublicClient: client }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: vi.fn() }));
 
 const demo: DisplayMatch = {
-  home: { name: "Hawks", short_name: "HWK", logo_url: null },
-  away: { name: "Lions", short_name: "LIO", logo_url: null },
+  home_team_id: "h", away_team_id: "a", events: [], scheduled_at: new Date(0).toISOString(),
+  home_team: { id: "h", name: "Hawks", short_name: "HWK", logo_url: null, primary_color: "#222222" },
+  away_team: { id: "a", name: "Lions", short_name: "LIO", logo_url: null, primary_color: "#555555" },
   home_score: 2, away_score: 1, current_period: 2, status: "live",
   clock_running: true, period_start_time: new Date(0).toISOString(), started_at: null,
   period_length_minutes: 30,
-  season: { sport: { slug: "football", periods: { count: 2, name: "half", duration_minutes: 45 } } },
+  season: { name: "Demo League", sport: { slug: "football", periods: { count: 2, name: "half", duration_minutes: 45 } } },
 };
 
 afterEach(() => {
@@ -24,11 +25,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("uses the configured half length, stops at breaks and resets the basketball clock", () => {
+it("uses configured halves, added time and a live basketball indicator", () => {
   expect(displayClock(demo, 65000)).toEqual({ label: "2nd half", time: "31:05" });
   expect(displayClock({ ...demo, current_period: 1, status: "halftime" }, 65000).time).toBe("HT");
   const sport = { slug: "basketball" as const, periods: { count: 4, name: "quarter", duration_minutes: 10 } };
-  expect(displayClock({ ...demo, season: { sport } }, 65000)).toEqual({ label: "Q2", time: "01:05" });
+  expect(displayClock({ ...demo, season: { ...demo.season!, sport } }, 65000)).toEqual({ label: "Q2", time: "• LIVE •" });
+  expect(displayClock({ ...demo, current_period: 1, period_length_minutes: 45 }, 2700000).time).toBe("45+1′");
+  expect(displayClock({ ...demo, current_period: 1, period_length_minutes: 45 }, 2760000).time).toBe("45+2′");
+  expect(displayClock(demo, 1920000).time).toBe("60+3′");
   expect(displayClock({ ...demo, status: "finished" }, 65000).time).toBe("Final");
 });
 
@@ -47,6 +51,7 @@ it("copies only the public display URL, even in a scoped scorer session", async 
 });
 
 it("resyncs after a gap, retains stale scores and checks again without a socket", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.useFakeTimers();
   vi.setSystemTime(65000);
   let update!: () => Promise<void>;
@@ -58,12 +63,15 @@ it("resyncs after a gap, retains stale scores and checks again without a socket"
   const read = vi.fn().mockResolvedValue({ data: demo });
   const db = {
     from: vi.fn().mockReturnThis(), select: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(), is: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(), abortSignal: vi.fn().mockReturnThis(), maybeSingle: read,
     channel: () => channel, removeChannel: vi.fn(),
   };
   client.mockReturnValue(db);
   await act(async () => { render(<Scoreboard matchId="demo" />); });
   expect(screen.getByText("31:05")).toBeInTheDocument();
+  expect(screen.getByText("Demo League")).toBeInTheDocument();
+  expect(screen.queryByRole("tablist")).toBeNull();
   expect(db.eq).toHaveBeenCalledWith("id", "demo");
   expect(channel.on.mock.calls[0][1].filter).toBe("id=eq.demo");
   read.mockResolvedValue({ data: { ...demo, home_score: 3 } });
@@ -71,7 +79,7 @@ it("resyncs after a gap, retains stale scores and checks again without a socket"
   expect(screen.getByText("3")).toBeInTheDocument();
   read.mockResolvedValueOnce({ error: new Error("offline") });
   await act(async () => { await update(); });
-  expect(screen.getByRole("status")).toHaveTextContent("Stale");
+  expect(screen.getByText(/Stale/)).toBeInTheDocument();
   expect(screen.getByText("3")).toBeInTheDocument();
   expect(screen.getByText("--:--")).toBeInTheDocument();
   read.mockResolvedValue({ data: { ...demo, home_score: 4 } });

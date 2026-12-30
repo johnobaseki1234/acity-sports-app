@@ -22,12 +22,17 @@ export function displayClock(match: DisplayMatch, now: number) {
   if (shootout) return { label, time: (match.home_shootout_score ?? 0) + "–" + (match.away_shootout_score ?? 0) };
   if (match.status === "finished") return { label, time: "Final" };
   if (match.status === "halftime") return { label, time: football && period === 1 ? "HT" : "Break" };
+  if (sport?.slug === "basketball") return { label, time: "• LIVE •" };
   if (!match.clock_running) return { label, time: "Paused" };
   const start = Date.parse(match.period_start_time || match.started_at || "");
   if (!Number.isFinite(start)) return { label, time: "--:--" };
   // Regulation halves accumulate. Extra time is labelled and timed per period.
   const offset = football && period === 2 ? footballPeriodLengthMinutes(match) * 60 : 0;
   const seconds = offset + Math.floor(Math.max(0, now - start) / 1000);
+  const boundary = period * footballPeriodLengthMinutes(match);
+  if (football && period <= 2 && seconds >= boundary * 60) {
+    return { label, time: `${boundary}+${Math.floor(seconds / 60) - boundary + 1}′` };
+  }
   const digits = (n: number) => String(n).padStart(2, "0");
   return { label, time: digits(Math.floor(seconds / 60)) + ":" + digits(seconds % 60) };
 }
