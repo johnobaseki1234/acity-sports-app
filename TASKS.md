@@ -40,7 +40,9 @@
 - [ ] Registration, recovery and role destinations
 - [ ] Preferences, standings and season rollover
 - [ ] Competition and roster readiness
-- [ ] Errors, retry states and scheduling time zones
+- [x] Use Ghana time for match, bracket, series and cup scheduling. Build and 297 tests passed. Chrome tested MatchForm with simulated saves from Los Angeles and Tokyo. Other scheduling panels still need a pilot rehearsal.
+- [ ] Errors and retry states
+- [ ] Ask the owner about scoreboard UI changes after their trial.
 - [ ] Narrow header and resilient smoke tests
 - [ ] Pilot operations and rehearsal
 

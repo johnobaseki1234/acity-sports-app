@@ -1,4 +1,5 @@
 "use client";
+import { fixtureInstant } from "@/lib/utils/fixtureTime";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -122,7 +123,7 @@ function AghaCupStage(props: Props) {
       ) : (
         <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="label">Semifinals date & time</label>
+            <label className="label">Semifinals date &amp; time · Ghana (GMT)</label>
             <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} />
           </div>
           <div>
@@ -134,7 +135,7 @@ function AghaCupStage(props: Props) {
             onClick={async () => {
               setErr(null);
               setBusy(true);
-              const res = await generateAghaCup({ leagueSeasonId: props.leagueSeasonId, round1At: when, venue });
+                const res = await generateAghaCup({ leagueSeasonId: props.leagueSeasonId, round1At: fixtureInstant(when), venue });
               setBusy(false);
               if (!res.ok) return setErr(res.error);
               router.refresh();
@@ -188,7 +189,7 @@ function SuperCupStage(props: Props) {
           )}
           <div className="flex flex-wrap items-end gap-3">
           <div>
-            <label className="label">Match date & time</label>
+            <label className="label">Match date &amp; time · Ghana (GMT)</label>
             <input type="datetime-local" className="input" value={when} onChange={(e) => setWhen(e.target.value)} />
           </div>
           <div>
@@ -200,7 +201,7 @@ function SuperCupStage(props: Props) {
             onClick={async () => {
               setErr(null);
               setBusy(true);
-              const res = await setupSuperCup({ leagueSeasonId: props.leagueSeasonId, scheduledAt: when, venue });
+                const res = await setupSuperCup({ leagueSeasonId: props.leagueSeasonId, scheduledAt: fixtureInstant(when), venue });
               setBusy(false);
               if (!res.ok) return setErr(res.error);
               router.refresh();

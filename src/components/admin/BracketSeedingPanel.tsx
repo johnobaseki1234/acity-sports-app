@@ -1,4 +1,5 @@
 "use client";
+import { fixtureInstant } from "@/lib/utils/fixtureTime";
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -117,7 +118,7 @@ export function BracketSeedingPanel({ seasons, teamsBySeason, standingsBySeason,
       seasonId,
       size,
       seededTeamIds: ordered,
-      round1At,
+        round1At: fixtureInstant(round1At),
       venue,
       ...(isBasketball ? { bestOf } : {}),
     });
@@ -290,7 +291,7 @@ export function BracketSeedingPanel({ seasons, teamsBySeason, standingsBySeason,
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
             <div>
-              <label className="label">{isBasketball ? "Reference date & time" : "Round-1 date & time"}</label>
+              <label className="label">{isBasketball ? "Reference date & time" : "Round-1 date & time"} · Ghana (GMT)</label>
               <input type="datetime-local" className="input" value={round1At} onChange={(e) => setRound1At(e.target.value)} />
             </div>
             <div>

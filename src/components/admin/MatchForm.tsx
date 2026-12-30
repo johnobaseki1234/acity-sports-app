@@ -3,6 +3,7 @@
 import { useState, useMemo, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { fixtureInput, fixtureInstant } from "@/lib/utils/fixtureTime";
 import { deleteMatchCompletely } from "@/app/admin/matches/actions";
 import type { Match, Season, Sport, Team } from "@/lib/supabase/types";
 
@@ -38,7 +39,7 @@ export function MatchForm({
     away_team_id: match?.away_team_id ?? "",
     venue: match?.venue ?? "",
     scheduled_at: match?.scheduled_at
-      ? new Date(match.scheduled_at).toISOString().slice(0, 16)
+      ? fixtureInput(match.scheduled_at)
       : "",
     matchday: String(match?.matchday ?? ""),
   });
@@ -154,7 +155,7 @@ export function MatchForm({
         home_team_id: form.home_team_id,
         away_team_id: form.away_team_id,
         venue: form.venue,
-        scheduled_at: new Date(form.scheduled_at).toISOString(),
+        scheduled_at: fixtureInstant(form.scheduled_at, match?.scheduled_at),
         matchday: matchType === "friendly" ? null : form.matchday ? parseInt(form.matchday) : null,
         status: match?.status ?? "scheduled",
         match_type: matchType,
@@ -276,8 +277,8 @@ export function MatchForm({
         </div>
       </div>
       <div>
-        <label className="label">Date & Time</label>
-        <input type="datetime-local" className="input" value={form.scheduled_at} onChange={(e) => set("scheduled_at", e.target.value)} required />
+        <label className="label" htmlFor="fixture-time">Date &amp; time in Ghana (GMT)</label>
+        <input id="fixture-time" type="datetime-local" className="input" value={form.scheduled_at} onChange={(e) => set("scheduled_at", e.target.value)} required />
       </div>
       <div className="grid grid-cols-2 gap-4">
         <div>

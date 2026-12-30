@@ -1,4 +1,5 @@
 "use client";
+import { fixtureInstant } from "@/lib/utils/fixtureTime";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -216,7 +217,7 @@ function ScheduleGameInline({ seriesId, gameNumber }: { seriesId: string; gameNu
 
   return (
     <div className="w-full space-y-1.5">
-      <p className="text-[10px] font-black uppercase text-zinc-500">Game {gameNumber}</p>
+      <p className="text-[10px] font-black uppercase text-zinc-500">Game {gameNumber} · Ghana (GMT)</p>
       <input type="datetime-local" className="input !py-1 !text-xs" value={when} onChange={(e) => setWhen(e.target.value)} />
       <input className="input !py-1 !text-xs" placeholder="Venue" value={venue} onChange={(e) => setVenue(e.target.value)} />
       <div className="flex gap-1.5">
@@ -224,7 +225,7 @@ function ScheduleGameInline({ seriesId, gameNumber }: { seriesId: string; gameNu
           disabled={busy || !when}
           onClick={async () => {
             setBusy(true);
-            const res = await scheduleSeriesGame({ seriesId, scheduledAt: when, venue });
+            const res = await scheduleSeriesGame({ seriesId, scheduledAt: fixtureInstant(when), venue });
             setBusy(false);
             if (!res.ok) {
               alert(res.error);

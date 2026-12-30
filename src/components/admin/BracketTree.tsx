@@ -1,4 +1,5 @@
 "use client";
+import { fixtureInstant } from "@/lib/utils/fixtureTime";
 
 import { useState } from "react";
 import Link from "next/link";
@@ -192,6 +193,7 @@ function ScheduleInline({ nodeId }: { nodeId: string }) {
 
   return (
     <div className="w-full space-y-1.5">
+      <p className="text-xs text-zinc-400">Ghana time (GMT)</p>
       <input
         type="datetime-local"
         className="input !py-1 !text-xs"
@@ -209,7 +211,7 @@ function ScheduleInline({ nodeId }: { nodeId: string }) {
           disabled={busy || !when}
           onClick={async () => {
             setBusy(true);
-            const res = await createNodeFixture({ nodeId, scheduledAt: when, venue });
+            const res = await createNodeFixture({ nodeId, scheduledAt: fixtureInstant(when), venue });
             setBusy(false);
             if (!res.ok) {
               alert(res.error);
