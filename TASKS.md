@@ -33,7 +33,7 @@
 
 ## P1
 - [x] Serve Fenrix recap images directly from public finished matches and replace obsolete fetch links on read without rewriting match history.
-- [ ] Confirm production routing for the previous address and verify shared recap images after deployment.
+- [x] Production a9b230e verified. Fenrix returned 200, the retired address returned 404 and all three homepage recap PNGs loaded. Match Center used the new share link.
 - [x] Match-day controls for football and basketball. Side-by-side tablet scoring, optional team foul type and field area, linked shot and save feed entries for newly tagged plays, and same-device handover with a queue and score check. Production build and 305 tests passed. Demo Chrome checks included phone and tablet layouts, both keeper paths, mismatch retry and offline blocking.
 - [x] Keep shootout kicks in the penalty section and show only the tally in the header. Include all match goals and cards. Verified focused tests, production build and a simulated shootout on three Chrome viewport sizes.
 - [x] Reuse Match Center headers on the public display with competition name, added time, basketball live indicator, team fouls and opponent bonus. Checked 299 tests, production build and Chrome demos.
