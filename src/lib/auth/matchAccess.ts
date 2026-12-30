@@ -42,7 +42,8 @@ export type AccessResult = AccessGranted | AccessDenied;
  */
 export async function authorizeMatchWriter(
   matchId: unknown,
-  scorerToken?: unknown
+  scorerToken?: unknown,
+  options?: { officialOnly?: boolean }
 ): Promise<AccessResult> {
   if (!isUuid(matchId)) {
     return { ok: false, status: 400, error: "A valid matchId is required" };
@@ -58,8 +59,8 @@ export async function authorizeMatchWriter(
     const { data } = await supabase
       .rpc("scorer_token_resolve", { p_token: scorerToken })
       .maybeSingle();
-    const resolved = data as { match_id?: string } | null;
-    if (!resolved || resolved.match_id !== matchId) {
+    const resolved = data as { match_id?: string; role?: string } | null;
+    if (!resolved || resolved.match_id !== matchId || (options?.officialOnly && resolved.role !== "official")) {
       return { ok: false, status: 403, error: "This scorer link is not valid for that match" };
     }
     return { ok: true, via: "token" };
