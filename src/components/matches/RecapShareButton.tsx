@@ -1,5 +1,6 @@
 "use client";
 
+import { SITE_URL } from "@/lib/siteUrl";
 import { useState } from "react";
 import Image from "next/image";
 import { Share2, X, Copy, Check } from "lucide-react";
@@ -47,7 +48,7 @@ export function RecapShareButton({ recapUrl }: { recapUrl: string }) {
               <X className="h-4 w-4" />
             </button>
             <div className="relative aspect-square w-full bg-black">
-              <Image src={recapUrl} alt="Match recap card" fill sizes="384px" className="object-contain" />
+              <Image src={recapUrl.startsWith(SITE_URL + "/recap/") ? recapUrl.slice(SITE_URL.length) : recapUrl} alt="Match recap card" fill sizes="384px" className="object-contain" />
             </div>
             <div className="p-4">
               <button

@@ -1,3 +1,4 @@
+import { publicRecapUrl } from "@/lib/cloudinary/recapCard";
 import { leagueResults } from "@/lib/standings/leagueResults";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
@@ -118,7 +119,7 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
         {match.home_team?.name ?? "TBD"} vs {match.away_team?.name ?? "TBD"}
       </h1>
       <LiveMatchView
-        match={match as Match}
+        match={{ ...match, recap_card_url: match.recap_card_url ? publicRecapUrl(match.recap_card_url, match.id) : null } as Match}
         initialEvents={(events ?? []) as MatchEvent[]}
         sport={match.season.sport as Sport}
         roster={(roster ?? []) as Player[]}

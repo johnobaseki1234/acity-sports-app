@@ -1,3 +1,4 @@
+import { publicRecapUrl } from "@/lib/cloudinary/recapCard";
 import type { createClient } from "@/lib/supabase/server";
 import type { Match } from "@/lib/supabase/types";
 
@@ -38,5 +39,5 @@ export async function getTodayBoard(supabase: Supa) {
   const liveMatches = (live ?? []) as Match[];
   const liveIds = new Set(liveMatches.map((m) => m.id));
   const todayMatches = ((today ?? []) as Match[]).filter((m) => !liveIds.has(m.id));
-  return { matches: [...liveMatches, ...todayMatches], liveCount: liveMatches.length, todayCount: todayMatches.length };
+  return { matches: [...liveMatches, ...todayMatches].map(m => m.recap_card_url ? { ...m, recap_card_url: publicRecapUrl(m.recap_card_url, m.id) } : m), liveCount: liveMatches.length, todayCount: todayMatches.length };
 }

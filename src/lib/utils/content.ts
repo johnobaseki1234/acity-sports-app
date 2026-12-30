@@ -1,3 +1,5 @@
+import { SITE_URL } from "@/lib/siteUrl";
+import { publicRecapUrl } from "@/lib/cloudinary/recapCard";
 import { unstable_cache } from "next/cache";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createPublicClient } from "@/lib/supabase/public";
@@ -93,7 +95,7 @@ export async function getNewsFeed(
       title: `${homeName} ${m.home_score ?? 0}–${m.away_score ?? 0} ${awayName}`,
       subtitle: `${sportName} · ${seasonName}`,
       body: `${homeFull} faced ${awayFull} in ${seasonName}. Final result: ${homeName} ${m.home_score ?? 0}–${m.away_score ?? 0} ${awayName}.`,
-      image_url: m.recap_card_url || null,
+      image_url: m.recap_card_url ? publicRecapUrl(m.recap_card_url, m.id).replace(SITE_URL + "/recap/", "/recap/") : null,
       cta_label: "View Match",
       cta_href: `/match/${m.id}`,
       priority: 0,
@@ -126,6 +128,6 @@ export async function getNewsFeed(
  */
 export const getCachedHomeNewsFeed = unstable_cache(
   () => getNewsFeed(createPublicClient()),
-  ["home-news-feed"],
+  ["home-news-feed-fenrix"],
   { revalidate: 60 }
 );
