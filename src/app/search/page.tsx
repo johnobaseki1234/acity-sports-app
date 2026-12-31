@@ -13,6 +13,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { searchCategory } from "@/lib/utils/search";
+import { SearchRetry } from "@/components/ui/SearchRetry";
 import type { MatchStatus } from "../../lib/supabase/types";
 
 type TeamResult = {
@@ -52,32 +54,32 @@ const EMPTY_RESULTS: SearchResults = {
 export default function SearchPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [results, setResults] = useState<SearchResults>(EMPTY_RESULTS);
   const supabase = useMemo(() => createClient(), []);
 
   useEffect(() => {
     const searchTerm = query.trim();
+    setFailed(false);
+    setLoading(searchTerm.length >= 2);
+    if (searchTerm.length < 2) {
+      setResults(EMPTY_RESULTS);
+      return;
+    }
+    let cancelled = false;
     const delayDebounceId = setTimeout(async () => {
-      if (searchTerm.length < 2) {
-        setResults(EMPTY_RESULTS);
-        setError("");
-        return;
-      }
-
-      setLoading(true);
-      setError("");
       try {
         const escapedTerm = searchTerm.replaceAll("%", "\\%").replaceAll("_", "\\_");
         const pattern = `%${escapedTerm}%`;
         const [teamResponse, playerResponse, matchResponse] = await Promise.all([
-          supabase
+          searchCategory(supabase
             .from("teams")
             .select("id, name, short_name, slug")
             .eq("is_active", true)
             .or(`name.ilike.${pattern},short_name.ilike.${pattern}`)
-            .limit(5),
-          supabase
+            .limit(5)),
+          searchCategory(supabase
             .from("players")
             .select(`
               id,
@@ -87,8 +89,8 @@ export default function SearchPage() {
             `)
             .eq("is_active", true)
             .ilike("name", pattern)
-            .limit(5),
-          supabase
+            .limit(5)),
+          searchCategory(supabase
             .from("matches")
             .select(`
               id,
@@ -98,13 +100,11 @@ export default function SearchPage() {
               away_team:teams!matches_away_team_id_fkey(name, short_name)
             `)
             .ilike("venue", pattern)
-            .limit(5),
+            .limit(5)),
         ]);
 
-        const firstError = teamResponse.error || playerResponse.error || matchResponse.error;
-        if (firstError) {
-          throw firstError;
-        }
+        if (cancelled) return;
+        setFailed(Boolean(teamResponse.error || playerResponse.error || matchResponse.error));
 
         setResults({
           teams: (teamResponse.data ?? []) as TeamResult[],
@@ -118,16 +118,20 @@ export default function SearchPage() {
             away_team: Array.isArray(match.away_team) ? match.away_team[0] ?? null : match.away_team,
           })) as MatchResult[],
         });
-      } catch (err) {
+      } catch {
+        if (cancelled) return;
         setResults(EMPTY_RESULTS);
-        setError(err instanceof Error ? err.message : "Search failed.");
+        setFailed(true);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }, 300);
 
-    return () => clearTimeout(delayDebounceId);
-  }, [query, supabase]);
+    return () => {
+      cancelled = true;
+      clearTimeout(delayDebounceId);
+    };
+  }, [query, supabase, attempt]);
 
   const hasResults =
     results.teams.length + results.players.length + results.matches.length > 0;
@@ -153,13 +157,13 @@ export default function SearchPage() {
         {loading && <Loader2 className="absolute right-4 top-1/2 -translate-y-1/2 h-5 w-5 text-fenrix-volt animate-spin" />}
       </div>
 
-      {error && (
-        <div className="text-sm text-fenrix-crimson bg-fenrix-crimson/10 rounded-2xl px-4 py-3">{error}</div>
-      )}
+      {failed && <SearchRetry partial={hasResults} retry={() => setAttempt(n => n + 1)} />}
 
       {query.trim().length < 2 ? (
         <EmptyState Icon={SearchIcon} title="Start typing to search" message="Enter at least 2 characters to find teams, players and venues." />
-      ) : !hasResults ? (
+      ) : loading ? (
+        <p role="status" className="text-center text-sm text-zinc-400">Searching…</p>
+      ) : !hasResults && failed ? null : !hasResults ? (
         <EmptyState Icon={SearchX} title="No results found" message={`Nothing matched “${query.trim()}”. Try a different term.`} />
       ) : (
         <div className="space-y-7">

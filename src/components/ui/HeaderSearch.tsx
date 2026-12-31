@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { Search, Trophy, ArrowRight, User, Shield, Users } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { searchCategory } from "@/lib/utils/search";
+import { SearchRetry } from "./SearchRetry";
 import { useRouter } from "next/navigation";
 import { isSeasonLive } from "@/lib/utils/leagues";
 
@@ -37,6 +39,8 @@ export function HeaderSearch() {
   const [isSearchActive, setIsSearchActive] = useState(false);
   const [query, setQuery] = useState("");
   const [pool, setPool] = useState<SearchItem[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [searching, setSearching] = useState(false);
   // Portal target: the header's backdrop-blur wrapper is a CSS containing
   // block for `position: fixed` descendants, which would clip this overlay
@@ -58,6 +62,7 @@ export function HeaderSearch() {
    */
   useEffect(() => {
     const q = query.trim();
+    setFailed(false);
     if (!isSearchActive || q.length < 2) {
       setPool([]);
       setSearching(false);
@@ -69,65 +74,73 @@ export function HeaderSearch() {
     const pattern = `%${q.replace(/[%_]/g, "")}%`;
 
     const handle = setTimeout(async () => {
-      const [players, teams, leagues] = await Promise.all([
-        supabase
-          .from("players")
-          .select("id, name, jersey_number, position, team:teams(name, short_name)")
-          .eq("is_active", true)
-          .ilike("name", pattern)
-          .limit(20),
-        supabase
-          .from("teams")
-          .select("id, name, short_name, slug")
-          .eq("is_active", true)
-          .or(`name.ilike.${pattern},short_name.ilike.${pattern}`)
-          .limit(12),
-        supabase
-          .from("seasons")
-          .select("id, name, is_active, end_date, sport:sports(slug, name)")
-          .eq("is_active", true)
-          .ilike("name", pattern)
-          .limit(10),
-      ]);
-      if (cancelled) return;
+      try {
+        const [players, teams, leagues] = await Promise.all([
+          searchCategory(supabase
+            .from("players")
+            .select("id, name, jersey_number, position, team:teams(name, short_name)")
+            .eq("is_active", true)
+            .ilike("name", pattern)
+            .limit(20)),
+          searchCategory(supabase
+            .from("teams")
+            .select("id, name, short_name, slug")
+            .eq("is_active", true)
+            .or(`name.ilike.${pattern},short_name.ilike.${pattern}`)
+            .limit(12)),
+          searchCategory(supabase
+            .from("seasons")
+            .select("id, name, is_active, end_date, sport:sports(slug, name)")
+            .eq("is_active", true)
+            .ilike("name", pattern)
+            .limit(10)),
+        ]);
+        if (cancelled) return;
+        setFailed(Boolean(players.error || teams.error || leagues.error));
 
-      const items: SearchItem[] = [];
+        const items: SearchItem[] = [];
 
-      for (const s of (leagues.data ?? []).filter(isSeasonLive)) {
-        const sport = (s.sport as unknown as { slug?: string; name?: string } | null) ?? null;
-        items.push({
-          kind: "league",
-          id: s.id,
-          label: s.name,
-          sublabel: sport?.name ?? "League",
-          href: sport?.slug ? `/standings/${sport.slug}?season=${s.id}` : "/standings",
-        });
-      }
-      for (const t of teams.data ?? []) {
-        items.push({ kind: "team", id: t.id, label: t.name, sublabel: t.short_name ?? "", href: `/team/${t.slug}` });
-      }
-      for (const p of players.data ?? []) {
-        const team = (p.team as unknown as { name?: string; short_name?: string } | null) ?? null;
-        items.push({
-          kind: "player",
-          id: p.id,
-          label: p.name,
-          sublabel: [team?.short_name, p.position && `${p.position}`, p.jersey_number != null && `#${p.jersey_number}`]
-            .filter(Boolean)
-            .join(" · "),
-          href: `/player/${p.id}`,
-        });
-      }
+        for (const s of (leagues.data ?? []).filter(isSeasonLive)) {
+          const sport = (s.sport as unknown as { slug?: string; name?: string } | null) ?? null;
+          items.push({
+            kind: "league",
+            id: s.id,
+            label: s.name,
+            sublabel: sport?.name ?? "League",
+            href: sport?.slug ? `/standings/${sport.slug}?season=${s.id}` : "/standings",
+          });
+        }
+        for (const t of teams.data ?? []) {
+          items.push({ kind: "team", id: t.id, label: t.name, sublabel: t.short_name ?? "", href: `/team/${t.slug}` });
+        }
+        for (const p of players.data ?? []) {
+          const team = (p.team as unknown as { name?: string; short_name?: string } | null) ?? null;
+          items.push({
+            kind: "player",
+            id: p.id,
+            label: p.name,
+            sublabel: [team?.short_name, p.position && `${p.position}`, p.jersey_number != null && `#${p.jersey_number}`]
+              .filter(Boolean)
+              .join(" · "),
+            href: `/player/${p.id}`,
+          });
+        }
 
-      setPool(items);
-      setSearching(false);
+        setPool(items);
+      } catch {
+        if (cancelled) return;
+        setPool([]);
+        setFailed(true);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
     }, 220);
 
     return () => {
       cancelled = true;
       clearTimeout(handle);
     };
-  }, [isSearchActive, query, supabase]);
+  }, [isSearchActive, query, supabase, attempt]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -200,7 +213,7 @@ export function HeaderSearch() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Leagues, teams, players…"
-              className="flex-1 rounded-2xl bg-white/5 border border-[color:var(--fenrix-line)] px-4 py-3 text-sm font-medium text-white placeholder:text-zinc-600 outline-none transition-all duration-150 focus:border-fenrix-volt/40 focus:bg-white/[0.07]"
+              className="min-w-0 flex-1 rounded-2xl bg-white/5 border border-[color:var(--fenrix-line)] px-4 py-3 text-sm font-medium text-white placeholder:text-zinc-600 outline-none transition-all duration-150 focus:border-fenrix-volt/40 focus:bg-white/[0.07]"
             />
             <button onClick={close} className="fx-btn fx-btn-sm fx-btn-ghost uppercase tracking-wider">
               Cancel
@@ -210,6 +223,7 @@ export function HeaderSearch() {
           {/* Results */}
           <div className="flex-1 overflow-y-auto mt-6">
             <div className="max-w-2xl mx-auto w-full">
+              {failed && <SearchRetry partial={total > 0} retry={() => setAttempt(n => n + 1)} />}
               {query.trim() === "" ? (
                 <div className="py-16 text-center">
                   <Users className="h-9 w-9 text-zinc-700 mx-auto mb-3" />
@@ -223,7 +237,7 @@ export function HeaderSearch() {
                 <div className="py-16 text-center fx-meta" role="status">
                   Searching…
                 </div>
-              ) : total === 0 ? (
+              ) : total === 0 && failed ? null : total === 0 ? (
                 <div className="py-16 text-center fx-meta">
                   No leagues, teams or players matched &ldquo;{query}&rdquo;.
                 </div>
