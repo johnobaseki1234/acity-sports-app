@@ -4,6 +4,7 @@ import { Plus, Megaphone } from "lucide-react";
 import { deleteContent, toggleContentActive } from "./actions";
 import { PromoControlsPanel } from "@/components/admin/PromoControlsPanel";
 import { getTodayBoard } from "@/lib/utils/todayBoard";
+import { BoardRetry } from "@/components/home/BoardRetry";
 import type { ContentType, Season, SiteContent, SiteSettings } from "@/lib/supabase/types";
 
 const TYPE_LABEL: Record<ContentType, string> = {
@@ -36,11 +37,12 @@ export default async function ContentPage() {
       </div>
 
       {/* Homepage promo pipeline — countdown banner + featured tournament flyer */}
+      {todayBoard.unavailable && <BoardRetry missing={todayBoard.unavailable} />}
       {settings && (
         <PromoControlsPanel
           settings={settings}
           seasons={((seasonsRaw ?? []) as Season[]).filter((s) => !s.is_friendlies)}
-          bannerMatches={todayBoard.matches}
+          bannerMatches={todayBoard.unavailable ? null : todayBoard.matches}
         />
       )}
 

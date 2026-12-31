@@ -3,6 +3,7 @@ import { LiveMatchTape } from "@/components/home/LiveMatchTape";
 import { MarqueeMatch } from "@/components/home/MarqueeMatch";
 import { NewsFeed } from "@/components/home/NewsFeed";
 import { OnboardingCheck } from "@/components/home/OnboardingCheck";
+import { BoardRetry } from "@/components/home/BoardRetry";
 import { CountdownBar } from "@/components/home/CountdownBar";
 import { TournamentFlyer } from "@/components/home/TournamentFlyer";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -107,6 +108,7 @@ export default async function HomePage() {
       )}
 
       {/* Today's board — live now + today's fixtures only (no future flooding) */}
+      {board.unavailable && <BoardRetry missing={board.unavailable} />}
       {matches.length > 0 && (
         <section className="space-y-2.5">
           <div className="flex items-center justify-between gap-3">
@@ -143,7 +145,7 @@ export default async function HomePage() {
       )}
 
       {/* No live/today games, but there's still content below */}
-      {matches.length === 0 && news && news.items.length > 0 && (
+      {!board.unavailable && matches.length === 0 && news && news.items.length > 0 && (
         <Link
           href="/fixtures"
           className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-zinc-900/70 px-4 py-3 hover:border-fenrix-volt/40 transition-colors"
@@ -160,7 +162,7 @@ export default async function HomePage() {
       {/* Infinite news stream — flyers, announcements, recaps */}
       <NewsFeed initial={news} directory={directory} />
 
-      {matches.length === 0 && news && news.items.length === 0 && (
+      {!board.unavailable && matches.length === 0 && news && news.items.length === 0 && (
         <EmptyState
           Icon={CalendarX}
           title="Nothing here just yet"

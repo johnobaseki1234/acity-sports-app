@@ -27,7 +27,7 @@ export function PromoControlsPanel({
 }: {
   settings: SiteSettings;
   seasons: Season[];
-  bannerMatches: Match[];
+  bannerMatches: Match[] | null;
 }) {
   const router = useRouter();
   const [countdownOn, setCountdownOn] = useState(settings.is_countdown_active);
@@ -161,9 +161,10 @@ export function PromoControlsPanel({
         </span>
         <div>
           <label className="label">Lead with</label>
-          <select className="input" value={matchId} onChange={(e) => setMatchId(e.target.value)}>
+          <select className="input" disabled={!bannerMatches} value={matchId} onChange={(e) => setMatchId(e.target.value)}>
+            {!bannerMatches && matchId && <option value={matchId}>Current selection</option>}
             <option value="">Auto — live match, then next kickoff</option>
-            {bannerMatches.map((m) => (
+            {bannerMatches?.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.status === "live" || m.status === "halftime" ? "🔴 " : ""}
                 {m.home_team?.short_name ?? "TBD"} vs {m.away_team?.short_name ?? "TBD"} — {m.season?.name ?? ""}
@@ -171,7 +172,7 @@ export function PromoControlsPanel({
             ))}
           </select>
           <p className="text-[11px] text-zinc-400 mt-1">
-            {bannerMatches.length === 0
+            {!bannerMatches ? "Reload the full match list before changing the featured match." : bannerMatches.length === 0
               ? "No live or today's matches to pin right now — the banner will use auto-selection."
               : "Overrides which match leads Home when more than one is live or on today's board. Only matches still on today's board are listed — the pin clears itself once the game drops off."}
           </p>
