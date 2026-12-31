@@ -55,7 +55,8 @@
 - [x] Home news and recaps now track each source separately, keep existing cards during a failed read and let visitors retry the same page.
 - [ ] Ask the owner about scoreboard UI changes after their trial.
 - [x] Narrow header and resilient smoke tests. Production build and five local Chrome tests passed. Checked six pages at nine widths from 320 to 912 px. Run after building with npm.cmd run test:e2e -- --config=playwright.local.config.ts. Uses public data and blocks browser writes.
-- [ ] Pilot operations and rehearsal
+- [x] Rehearse same-device handovers in Chrome with demo matches. Tested interrupted writes, reload, scorer change, closed periods and queue changes during acceptance. See [Saturday rehearsal](docs/match-day-rehearsal.md).
+- [ ] Pilot operations and rehearsal on-site with authorized scorers, real devices and isolated test data.
 
 ## P2
 - [ ] Accessibility, performance and design consistency

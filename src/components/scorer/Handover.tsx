@@ -19,7 +19,7 @@ export function Handover({ engine }: { engine: Engine }) {
   const [accepted, setAccepted] = useState(false);
   const latest = orderedEvents.find(event => !event.voided_at);
   const fields = ["home_score", "away_score", "status", "current_period", "home_shootout_score", "away_shootout_score"] as const;
-  const key = JSON.stringify([match.id, role, ...fields.map(k => match[k]), latest?.id, queueSize, isOnline, saving, isFlushing]);
+  const key = JSON.stringify([match.id, role, ...fields.map(k => match[k]), latest?.id, queueSize, review?.tempId, isOnline, saving, isFlushing]);
   const current = useRef(key);
   current.current = key;
   const blocked = !isOnline || saving || isFlushing || queueSize > 0 || !!review;
@@ -36,7 +36,11 @@ export function Handover({ engine }: { engine: Engine }) {
         .select("home_score,away_score,status,current_period,home_shootout_score,away_shootout_score")
         .eq("id", match.id).single();
       if (!data || error) throw new Error();
+      // A second tab can enqueue a play during the server read, before the
+      // current console's React state reflects the new pending event.
+      const pending = await controlBlockReason(match.id, navigator.onLine);
       if (!dialog.current?.open) return;
+      if (pending) { setReady(""); setError(pending); return; }
       if (!navigator.onLine || key !== current.current || fields.some(field => (data[field] ?? null) !== (match[field] ?? null))) {
         setReady("");
         setError("The match changed or the saved score differs. Check the event log and retry.");
