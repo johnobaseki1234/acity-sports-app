@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MatchCard } from "@/components/matches/MatchCard";
+import { MatchRetry } from "@/components/matches/MatchRetry";
 import { LiveScoreboard } from "@/components/matches/LiveScoreboard";
 import { SportIcon } from "@/components/ui/SportIcon";
 import { formatMatchDate } from "@/lib/utils/match";
@@ -41,7 +42,7 @@ export default async function SportPage({ params }: { params: Promise<{ slug: st
   const sevenDaysAhead = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
   // Get all matches then filter by sport slug from the nested join
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("matches")
     .select(MATCH_SELECT)
     .gte("scheduled_at", twoDaysAgo)
@@ -87,7 +88,8 @@ export default async function SportPage({ params }: { params: Promise<{ slug: st
         </section>
       )}
 
-      {matches.length === 0 && (
+      {error && <MatchRetry message="Matches are temporarily unavailable." />}
+      {!error && matches.length === 0 && (
         <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-3xl py-16 text-center shadow-lg">
           <div className="mx-auto mb-3 grid place-items-center h-16 w-16 rounded-3xl bg-fenrix-volt/10 text-fenrix-volt">
             <SportIcon slug={slug} className="h-8 w-8" />

@@ -9,6 +9,7 @@ import { getActiveSeasons } from "@/lib/utils/leagues";
 import { formatMatchScoreline, penaltyWinnerText, resolveMatchResult } from "@/lib/utils/matchResult";
 import type { Match, Season, Sport, Team } from "@/lib/supabase/types";
 import { loadFixtures } from "@/lib/match/loadFixtures";
+import { MatchRetry } from "@/components/matches/MatchRetry";
 
 const STATUS_FILTERS = [
   { label: "All",      value: "all" },
@@ -41,10 +42,12 @@ export default async function FixturesPage({
   const [{ data: sport, error: sportError }, allSeasons] = await Promise.all([
     supabase.from("sports").select("*").eq("slug", sportSlug).maybeSingle(),
     // Tournament games still show up in Fixtures — only the league picker/standings hide them.
-    getActiveSeasons(supabase, { includeTournaments: true, throwOnError: true }),
+    getActiveSeasons(supabase, { includeTournaments: true, throwOnError: true }).catch(() => null),
   ]);
 
-  if (sportError) throw new Error("Could not load fixture sport.");
+  if (sportError || !allSeasons) {
+    return <MatchRetry message="The fixture schedule is temporarily unavailable." />;
+  }
   if (!sport) {
     return (
       <div className="space-y-5">
@@ -79,16 +82,15 @@ export default async function FixturesPage({
       .from("season_teams")
       .select("team:teams(*)")
       .eq("season_id", season.id),
-    loadFixtures(supabase, [season.id], false),
+    loadFixtures(supabase, [season.id], false).catch(() => null),
   ]);
 
-  if (teamsError) throw new Error("Could not load fixture teams.");
   const teams = (seasonTeams ?? []).map((row) => row.team).filter(Boolean) as unknown as Team[];
 
   const selectedStatus = filters.status ?? "all";
   const selectedTeam = filters.team ?? "all";
 
-  const filteredMatches = matches.filter((match) => {
+  const filteredMatches = (matches ?? []).filter((match) => {
     const statusOk =
       selectedStatus === "all" ||
       (selectedStatus === "live"
@@ -128,7 +130,7 @@ export default async function FixturesPage({
       </div>
 
       {/* Tier 3: Team Pills */}
-      {teams.length > 0 && (
+      {(teams.length > 0 || selectedTeam !== "all") && (
         <div className="flex gap-2 overflow-x-auto scrollbar-hide pb-1">
           <FilterLink
             label="All Teams"
@@ -147,6 +149,13 @@ export default async function FixturesPage({
       )}
 
       {/* Match list */}
+      {(!matches || teamsError) && (
+        <MatchRetry message={
+          !matches ? "Fixtures are temporarily unavailable."
+          : selectedTeam !== "all" ? "Team list unavailable. Your team filter is still applied."
+          : "Team filters are temporarily unavailable."
+        } />
+      )}
       <div className="space-y-5">
         {Object.entries(grouped).map(([date, dayMatches]) => (
           <section key={date}>
@@ -162,7 +171,7 @@ export default async function FixturesPage({
         ))}
       </div>
 
-      {filteredMatches.length === 0 && (
+      {matches && filteredMatches.length === 0 && (
         <SportEmptyState sport={sport as Sport} message="No fixtures match these filters" />
       )}
     </div>
