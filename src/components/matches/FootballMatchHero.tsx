@@ -89,10 +89,10 @@ export function FootballMatchHero({
           {displayStatus ?? <StatusBadge match={match} isLive={isLive} extraTime={extraTime} hasShootout={Boolean(displayedShootout)} />}
           {showScore ? (
             <div
-              role={isLive ? "status" : undefined}
+              role={isLive ? "status" : "group"}
               aria-live={isLive ? "polite" : undefined}
               aria-atomic={isLive ? "true" : undefined}
-              aria-label={isLive ? `${match.home_team?.name ?? "Home"} ${match.home_score ?? 0}, ${match.away_team?.name ?? "Away"} ${match.away_score ?? 0}` : undefined}
+              aria-label={`${match.home_team?.name ?? "Home"} ${match.home_score ?? 0}, ${match.away_team?.name ?? "Away"} ${match.away_score ?? 0}`}
               className="mt-0.5 flex items-baseline justify-center gap-x-1.5 sm:mt-1.5 sm:gap-x-3"
             >
               <ScoreDigit value={match.home_score ?? 0} leading={homeWon || (isLive && (match.home_score ?? 0) > (match.away_score ?? 0))} dim={awayWon} />

@@ -54,7 +54,7 @@
 - [ ] Errors and retry states
 - [x] Home news and recaps now track each source separately, keep existing cards during a failed read and let visitors retry the same page.
 - [ ] Ask the owner about scoreboard UI changes after their trial.
-- [ ] Narrow header and resilient smoke tests
+- [x] Narrow header and resilient smoke tests. Production build and five local Chrome tests passed. Checked six pages at nine widths from 320 to 912 px. Run after building with npm.cmd run test:e2e -- --config=playwright.local.config.ts. Uses public data and blocks browser writes.
 - [ ] Pilot operations and rehearsal
 
 ## P2

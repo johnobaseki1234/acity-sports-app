@@ -13,7 +13,9 @@ export default defineConfig({
   reporter: "line",
   use: {
     baseURL: "https://fenrix-sports.vercel.app",
-    trace: "on-first-retry",
+    trace: "off",
+    serviceWorkers: "block",
+    screenshot: "off",
   },
   projects: [
     {

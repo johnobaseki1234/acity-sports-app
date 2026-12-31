@@ -34,7 +34,7 @@ export default function Header() {
         <div aria-hidden className="absolute bottom-0 inset-x-0 h-px bg-fenrix-volt/25" />
         <div className="max-w-5xl mx-auto px-4 sm:px-5 h-16 flex items-center justify-between gap-4">
           {/* Brand lockup */}
-          <Link href="/" className="flex items-center gap-2.5 shrink-0 group">
+          <Link href="/" aria-label="Fenrix home" className="flex items-center gap-2.5 shrink-0 group">
             <span className="relative grid place-items-center h-10 w-10 rounded-2xl bg-black shadow-lg shadow-fenrix-volt/10 transition-transform group-active:scale-95 overflow-hidden">
               <Image src="/fenrix-logo.png" alt="FENRIX" fill sizes="40px" className="object-cover" />
             </span>
@@ -42,7 +42,7 @@ export default function Header() {
               <span className="block font-extrabold tracking-tight text-[15px] text-white">
                 FEN<span className="text-fenrix-volt">RIX</span>
               </span>
-              <span className="block text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+              <span className="block max-[383px]:hidden md:max-[879px]:hidden text-[10px] font-medium uppercase tracking-wider text-zinc-500">
                 The Collegiate Sports OS
               </span>
             </span>

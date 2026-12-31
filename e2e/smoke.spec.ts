@@ -7,11 +7,38 @@ import { test, expect } from "@playwright/test";
  * logic, which the vitest suites already cover.
  */
 
-test.describe("Fenrix Sports — live smoke", () => {
+test.describe("Fenrix Sports — read-only smoke", () => {
+  test.beforeEach(async ({ page, baseURL }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("fenrix_intro_seen", "1");
+      localStorage.setItem("fenrix_onboarding_done", "1");
+    });
+    await page.routeWebSocket(/.*/, () => {});
+    await page.route("**/*", route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const allowed = url.origin === new URL(baseURL!).origin
+        || url.hostname.endsWith(".supabase.co");
+      return allowed && ["GET", "HEAD", "OPTIONS"].includes(req.method()) ? route.continue() : route.abort();
+    });
+  });
   test("homepage loads with the site title and nav", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle(/Fenrix/);
-    await expect(page.locator("header")).toBeVisible();
+    await expect(page.getByRole("banner").getByRole("link", { name: "Fenrix home" })).toBeVisible();
+  });
+
+  test("header controls fit small phones and tablets", async ({ page }) => {
+    await page.goto("/");
+    const header = page.getByRole("banner");
+    for (const width of [320, 360, 375, 390, 768, 820, 912]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      for (const name of [/Open global search/, /Notifications/, /Open menu/]) {
+        await expect(header.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+      }
+    }
   });
 
   test("/leagues renders at least one league card", async ({ page }) => {
@@ -25,22 +52,11 @@ test.describe("Fenrix Sports — live smoke", () => {
   });
 
   test("a finished football match page shows the final score", async ({ page }) => {
-    // Mavericks FC 1-2 Rangers City — a known finished result in the seeded
-    // ACFL data. The team names appear 2-3x on the page (hero, sr-only
-    // heading, <title>), so scope to .first() rather than tripping
-    // Playwright's strict-mode ambiguity check.
     await page.goto("/match/8d96289b-48b3-483f-87a3-b09648b4e882");
-    await expect(page).toHaveTitle("Mavericks FC 1-2 Rangers City | Fenrix Sports");
-    await expect(page.getByText("Mavericks FC").first()).toBeVisible();
-    await expect(page.getByText("Rangers City").first()).toBeVisible();
-
-    // The score itself: FootballMatchHero renders it as two ScoreDigit spans
-    // either side of a dash — assert both digits are actually on screen, not
-    // just present in the title.
-    const scoreDigits = page.locator("span.text-6xl.font-black.leading-none.tabular-nums");
-    await expect(scoreDigits).toHaveCount(2);
-    await expect(scoreDigits.nth(0)).toHaveText("1");
-    await expect(scoreDigits.nth(1)).toHaveText("2");
+    await expect(page).toHaveTitle(/Mavericks FC 1\s*[-–]\s*2 Rangers City/i);
+    const score = page.getByRole("group", { name: "Mavericks FC 1, Rangers City 2", exact: true });
+    await expect(score).toBeVisible();
+    await expect(score).toHaveText(/1\s*[-–]\s*2/);
   });
 
   test("/register shows the Coach/Athlete role selector", async ({ page }) => {
