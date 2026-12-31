@@ -1,3 +1,5 @@
+import { loadReadiness } from "@/lib/competitions/readiness";
+import { SeasonReadiness } from "@/components/admin/SeasonReadiness";
 import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import { SeasonForm } from "@/components/admin/SeasonForm";
@@ -7,7 +9,7 @@ import { GroupStagePanel } from "@/components/admin/GroupStagePanel";
 import { StartNextSeasonPanel } from "@/components/admin/StartNextSeasonPanel";
 import { rankedTeamIds, resolveStandingsSource } from "@/lib/competitions/seeding";
 import { matchStage, seasonCupStages } from "@/lib/competitions/labels";
-import type { CompetitionStage, School, Season, Sport, Team } from "@/lib/supabase/types";
+import type { CompetitionStage, School, Season, Sport } from "@/lib/supabase/types";
 
 function firstOf<T>(v: T | T[] | null | undefined): T | undefined {
   return Array.isArray(v) ? v[0] : v ?? undefined;
@@ -73,25 +75,28 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
   // Every stage this league already has fixtures/nodes for (phase-bt) — used
   // to decide which panels to show, since a league doesn't always know its
   // own stages up front (a Draw button can create one on the fly).
-  const stagesPresent = isFootballLeague
-    ? (async () => {
-        const { data } = await supabase.from("matches").select("stage").eq("season_id", id);
-        return seasonCupStages(typed, (data ?? []) as { stage?: CompetitionStage | null }[]);
-      })()
-    : Promise.resolve<CompetitionStage[]>([]);
-  const stages = await stagesPresent;
+  const [fixtures, report] = await Promise.all([
+    isFootballLeague
+      ? supabase.from("matches").select("status, stage", { count: "exact" }).eq("season_id", id)
+      : null,
+    isFootballLeague || isBasketballLeague
+      ? loadReadiness(supabase, id, isFootballLeague ? "football" : "basketball")
+      : null,
+  ]);
+
+  const unavailable = isFootballLeague && (!fixtures?.data || fixtures.error || fixtures.data.length !== fixtures.count);
+  const stages = seasonCupStages(typed, fixtures?.data ?? []);
+  if (unavailable) {
+    panel = <p role="alert" className="mt-4 text-amber-500">Could not verify existing fixtures. Reload before drawing.</p>;
+  }
 
   // FA Cup — group-stage draw, pooled from this league's own registrations.
-  if (isFootballLeague && stages.includes("fa_cup")) {
-    const [{ data: cupRows }, { data: cupMatches }] = await Promise.all([
-      supabase.from("season_teams").select("group_label, team:teams(id, name, short_name)").eq("season_id", id),
-      supabase.from("matches").select("id, status, stage").eq("season_id", id),
-    ]);
-
+  if (isFootballLeague && report && !unavailable && stages.includes("fa_cup")) {
+    const cupMatches = fixtures?.data;
     const byGroup = new Map<string, { id: string; name: string; short_name: string }[]>();
-    for (const r of (cupRows ?? []) as { group_label: string | null; team: unknown }[]) {
-      const t = firstOf(r.team as { id: string; name: string; short_name: string } | { id: string; name: string; short_name: string }[]);
-      if (!t || !r.group_label) continue;
+    for (const r of report.rows) {
+      const t = r.team;
+      if (!r.group_label) continue;
       if (!byGroup.has(r.group_label)) byGroup.set(r.group_label, []);
       byGroup.get(r.group_label)!.push(t);
     }
@@ -102,7 +107,7 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
     const faCupMatches = ((cupMatches ?? []) as { id: string; status: string; stage?: CompetitionStage | null }[]).filter(
       (m) => matchStage(m) === "fa_cup"
     );
-    const poolSize = groups.reduce((n, g) => n + g.teams.length, 0);
+    const poolSize = report.teams.length;
     const playedCount = faCupMatches.filter((m) => m.status !== "scheduled").length;
 
     panel = (
@@ -118,15 +123,8 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
     );
   }
 
-  if (isBasketballLeague) {
-    const { data: teamRows } = await supabase
-      .from("season_teams")
-      .select("team:teams(*)")
-      .eq("season_id", id);
-    const teamCount = (teamRows ?? [])
-      .map((r) => firstOf(r.team as Team | Team[]))
-      .filter((t): t is Team => !!t && t.is_active !== false).length;
-
+  if (isBasketballLeague && report) {
+    const teamCount = report.teams.length;
     panel = (
       <div className="mt-10">
         <LeagueFixturesCard seasonId={id} teamCount={teamCount} standalone />
@@ -134,12 +132,8 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
     );
   }
 
-  if (isFootballLeague && !stages.includes("fa_cup")) {
-    const { data: teamRows } = await supabase.from("season_teams").select("team:teams(*)").eq("season_id", id);
-    const teams = (teamRows ?? [])
-      .map((r) => firstOf(r.team as Team | Team[]))
-      .filter((t): t is Team => !!t && t.is_active !== false);
-
+  if (isFootballLeague && report && !unavailable && !stages.includes("fa_cup")) {
+    const teams = report.teams;
     // Ranked from whichever season actually decides cup qualification — this
     // league's own table, or a borrowed prior season's (standings_source_season_id).
     const standingsSource = await resolveStandingsSource(supabase, typed);
@@ -201,6 +195,7 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
       <div className="max-w-lg">
         <SeasonForm season={typed} sports={(sports ?? []) as Sport[]} schools={(schools ?? []) as School[]} priorSeasons={priorSeasons} />
       </div>
+      {(isFootballLeague || isBasketballLeague) && <SeasonReadiness report={report} football={isFootballLeague} />}
       {panel}
       {/* Any real league (any sport, any school) can roll forward into a new
           season — not just the ones with a football-style cup/CL lineage. */}

@@ -48,6 +48,8 @@
 - [x] Device preferences, standings and season rollover. Standings and Stats use the first active pick, allow browsing all leagues and prompt visitors to replace expired picks. Failed league reads can be retried.
 - [ ] Verify signed-in preference storage and cross-device sync on High before any database changes.
 - [ ] Competition and roster readiness
+- [x] Edit Season checks active registrations, roster sizes, missing positions and listed keepers. Group previews count unassigned teams and uneven draws. Six tests, a production build and isolated Chrome demos passed.
+- [ ] Confirm team eligibility and correct missing positions with the organizer before scheduling. No roster edits or draws performed.
 - [x] Use Ghana time for match, bracket, series and cup scheduling. Build and 297 tests passed. Chrome tested MatchForm with simulated saves from Los Angeles and Tokyo. Other scheduling panels still need a pilot rehearsal.
 - [ ] Errors and retry states
 - [x] Home news and recaps now track each source separately, keep existing cards during a failed read and let visitors retry the same page.

@@ -36,10 +36,11 @@ export function GroupStagePanel({
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const n = parseInt(groupCount, 10) || 2;
-  const perGroup = Math.floor(poolSize / n);
-  const gamesEach = Math.max(0, perGroup - 1);
-  const totalGames = n * ((perGroup * (perGroup - 1)) / 2);
+  const n = Number(groupCount);
+  const valid = Number.isInteger(n) && n >= 2 && n <= 4;
+  const sizes = valid ? Array.from({ length: n }, (_, i) =>
+    Math.floor(poolSize / n) + (i < poolSize % n ? 1 : 0)) : [];
+  const totalGames = sizes.reduce((total, size) => total + size * (size - 1) / 2, 0);
 
   return (
     <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 p-5 shadow-sm">
@@ -77,9 +78,10 @@ export function GroupStagePanel({
       ) : (
         <>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
-            {poolSize} teams from the parent league → <b>{n} groups of {perGroup}</b>, each team plays{" "}
-            <b>{gamesEach} game(s)</b>, <b>{totalGames} total</b>. Top 2 of each group cross over into the
-            semifinals (A1 v B2, B1 v A2).
+            {poolSize} active teams. {valid && poolSize >= n * 2 && <>
+              Group sizes <b>{sizes.join(" / ")}</b> · <b>{totalGames} games total</b>.
+              {n === 2 && " Top two from each group advance to the semifinals."}
+            </>}
           </p>
           <div className="flex flex-wrap items-end gap-3">
             <div>
@@ -102,7 +104,7 @@ export function GroupStagePanel({
               <input className="input" placeholder="e.g. Main Pitch" value={venue} onChange={(e) => setVenue(e.target.value)} />
             </div>
             <button
-              disabled={busy || !start || poolSize < n * 2}
+              disabled={busy || !valid || !start || poolSize < n * 2}
               onClick={async () => {
                 setErr(null);
                 setMsg(null);
@@ -124,7 +126,8 @@ export function GroupStagePanel({
               {groups.length > 0 ? "Re-draw groups" : "Draw groups"}
             </button>
           </div>
-          {poolSize < n * 2 && (
+          {!valid && <p className="mt-2 text-xs text-amber-500">Choose 2, 3 or 4 groups.</p>}
+          {valid && poolSize < n * 2 && (
             <p className="mt-2 text-xs font-semibold text-amber-500">
               Need at least {n * 2} active teams in the parent league.
             </p>
