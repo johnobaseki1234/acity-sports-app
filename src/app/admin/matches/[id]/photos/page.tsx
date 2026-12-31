@@ -14,7 +14,7 @@ export default async function AdminMatchPhotosPage({ params }: { params: Promise
       .select("*, home_team:teams!matches_home_team_id_fkey(*), away_team:teams!matches_away_team_id_fkey(*)")
       .eq("id", id)
       .single(),
-    supabase.from("match_photos").select("*").eq("match_id", id).order("created_at", { ascending: false }),
+    supabase.from("match_photos").select("*").eq("match_id", id).order("created_at", { ascending: false }).order("id", { ascending: false }),
   ]);
 
   if (!match) notFound();
@@ -29,7 +29,7 @@ export default async function AdminMatchPhotosPage({ params }: { params: Promise
           &larr; Back to match
         </Link>
         <h1 className="text-2xl font-bold mt-2 text-white">
-          Photos — {homeTeam?.name} vs {awayTeam?.name}
+          Photographer hub · {homeTeam?.name} vs {awayTeam?.name}
         </h1>
       </div>
       <MatchPhotosPanel matchId={id} photos={(photos ?? []) as MatchPhoto[]} />

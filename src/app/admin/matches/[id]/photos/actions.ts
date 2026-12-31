@@ -22,6 +22,8 @@ export async function addMatchPhoto(
   await auditLog(admin.ctx.userId, "match_photo.add", { type: "match_photos", id: matchId });
   revalidatePath(`/admin/matches/${matchId}/photos`);
   revalidatePath(`/match/${matchId}`);
+  revalidatePath("/");
+  revalidatePath(`/recap/${matchId}`);
   return {};
 }
 
@@ -35,5 +37,7 @@ export async function deleteMatchPhoto(id: string, matchId: string): Promise<{ e
   await auditLog(admin.ctx.userId, "match_photo.delete", { type: "match_photos", id });
   revalidatePath(`/admin/matches/${matchId}/photos`);
   revalidatePath(`/match/${matchId}`);
+  revalidatePath("/");
+  revalidatePath(`/recap/${matchId}`);
   return {};
 }

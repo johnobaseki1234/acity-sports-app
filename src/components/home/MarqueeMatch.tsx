@@ -1,5 +1,7 @@
 "use client";
 
+import { coverStyle } from "@/lib/match/cover";
+
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Radio, ArrowRight } from "lucide-react";
@@ -24,7 +26,7 @@ import type { Match, Team } from "@/lib/supabase/types";
  * every value shown is real match data, nothing is generated.
  */
 
-export function MarqueeMatch({ match: initial }: { match: Match }) {
+export function MarqueeMatch({ match: initial, cover }: { cover?: string; match: Match }) {
   const supabase = createClient();
   const [match, setMatch] = useState(initial);
 
@@ -63,9 +65,9 @@ export function MarqueeMatch({ match: initial }: { match: Match }) {
       href={`/match/${match.id}`}
       className="group fx-tap block overflow-hidden rounded-2xl border border-white/10 bg-fenrix-charcoal transition-colors hover:border-fenrix-volt/40"
     >
-      <div className="relative">
+      <div className="relative" style={coverStyle(cover)}>
         {/* Team-coloured ambient wash — identity without overwhelming the score. */}
-        <div aria-hidden className="pointer-events-none absolute inset-0">
+        <div aria-hidden hidden={Boolean(cover)} className="pointer-events-none absolute inset-0">
           <div className="absolute -left-16 -top-20 h-56 w-56 rounded-full blur-3xl opacity-40" style={{ background: homeColor }} />
           <div className="absolute -right-16 -bottom-20 h-56 w-56 rounded-full blur-3xl opacity-40" style={{ background: awayColor }} />
         </div>

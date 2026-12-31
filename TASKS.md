@@ -32,6 +32,7 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] Photographer hub in Admin → Matches → Photographer hub. Latest match photo backs the live home cards and final recap. Tested upload retry, both home cards, and the recap PNG with and without a photo using demo data.
 - [x] Serve Fenrix recap images directly from public finished matches and replace obsolete fetch links on read without rewriting match history.
 - [x] Production a9b230e verified. Fenrix returned 200, the retired address returned 404 and all three homepage recap PNGs loaded. Match Center used the new share link.
 - [x] Match-day controls for football and basketball. Side-by-side tablet scoring, optional team foul type and field area, linked shot and save feed entries for newly tagged plays, and same-device handover with a queue and score check. Production build and 305 tests passed. Demo Chrome checks included phone and tablet layouts, both keeper paths, mismatch retry and offline blocking.

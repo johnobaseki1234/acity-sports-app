@@ -1,6 +1,6 @@
 "use client";
 
-import { publicRecapUrl } from "@/lib/cloudinary/recapCard";
+import { buildRecapCardUrl, publicRecapUrl } from "@/lib/cloudinary/recapCard";
 import { useState, useEffect, useMemo, useRef, memo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Clock } from "lucide-react";
@@ -290,8 +290,8 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
           label="Back"
           className="fx-tap inline-flex items-center gap-1 rounded-lg px-2 py-1 -mx-2 text-sm font-bold text-zinc-400 hover:text-fenrix-volt"
         />
-        {match.status === "finished" && match.recap_card_url && (
-          <RecapShareButton recapUrl={publicRecapUrl(match.recap_card_url, match.id)} />
+        {match.status === "finished" && (
+          <RecapShareButton recapUrl={match.recap_card_url ? publicRecapUrl(match.recap_card_url, match.id) : buildRecapCardUrl(match.id)} />
         )}
       </div>
 

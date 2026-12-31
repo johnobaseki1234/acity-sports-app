@@ -1,3 +1,4 @@
+import { readMatchCovers } from "@/lib/match/cover";
 import { ImageResponse } from "next/og";
 import { NextResponse } from "next/server";
 import { createPublicClient } from "@/lib/supabase/public";
@@ -78,9 +79,22 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   const topScorerLine = computeTopScorerLine(sport.slug, events ?? [], playerNames);
 
+  const covers = await readMatchCovers(supabase, [matchId]);
+  let photo: string | undefined;
+  if (covers[matchId]) {
+    try {
+      const response = await fetch(covers[matchId], { redirect: "error", signal: AbortSignal.timeout(3500) });
+      if (response.ok && response.headers.get("content-type")?.startsWith("image/jpeg")) {
+        const bytes = Buffer.from(await response.arrayBuffer());
+        if (bytes[0] === 0xff && bytes[1] === 0xd8) photo = "data:image/jpeg;base64," + bytes.toString("base64");
+      }
+    } catch { /* Keep the scorecard available during a photo service outage. */ }
+  }
+
   const names = [homeTeam, awayTeam].map(team => (team.short_name || team.name).slice(0, 18));
   return new ImageResponse(
     <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", background: "#0d0e10", color: "white", fontWeight: 700, borderTop: "16px solid #ccff00" }}>
+      {photo && <img alt="" src={photo} width={1080} height={1080} style={{ position: "absolute", top: 0, left: 0, objectFit: "cover", opacity: 0.5 }} />}
       <div style={{ fontSize: 56, letterSpacing: 9, color: "#ccff00" }}>FENRIX</div>
       <div style={{ fontSize: 32, marginTop: 34 }}>{sport.name.toUpperCase() + " · FULL TIME"}</div>
       <div style={{ display: "flex", alignItems: "center", marginTop: 88, fontSize: 48 }}>

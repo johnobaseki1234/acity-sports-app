@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { LiveMatchTape } from "@/components/home/LiveMatchTape";
+import { readMatchCovers } from "@/lib/match/cover";
 import { MarqueeMatch } from "@/components/home/MarqueeMatch";
 import { NewsFeed } from "@/components/home/NewsFeed";
 import { OnboardingCheck } from "@/components/home/OnboardingCheck";
@@ -51,6 +52,7 @@ export default async function HomePage() {
     supabase.from("site_settings").select("*").eq("id", 1).maybeSingle(),
   ]);
   const { matches, liveCount, todayCount } = board;
+  const covers = await readMatchCovers(supabase, matches.map(match => match.id));
   const settings = (settingsRaw ?? null) as SiteSettings | null;
 
   // Dominance hierarchy: one game leads Home as a broadcast hero, the rest drop
@@ -128,8 +130,8 @@ export default async function HomePage() {
               All fixtures <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
-          {marquee && <MarqueeMatch match={marquee} />}
-          {restMatches.length > 0 && <LiveMatchTape matches={restMatches} />}
+          {marquee && <MarqueeMatch match={marquee} cover={covers[marquee.id]} />}
+          {restMatches.length > 0 && <LiveMatchTape matches={restMatches} covers={covers} />}
         </section>
       )}
 

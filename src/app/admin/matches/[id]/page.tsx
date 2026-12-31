@@ -69,7 +69,7 @@ export default async function AdminMatchPage({ params }: PageProps) {
               />
             )}
             <Link href={`/admin/matches/${typedMatch.id}/photos`} className="btn-ghost gap-2 text-sm">
-              <ImageIcon className="h-4 w-4" /> Photos
+              <ImageIcon className="h-4 w-4" /> Photographer hub
             </Link>
             <Link href={`/match/${typedMatch.id}`} className="btn-ghost gap-2 text-sm">
               <ExternalLink className="h-4 w-4" /> Public Page

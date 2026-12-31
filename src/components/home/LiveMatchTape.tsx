@@ -1,5 +1,7 @@
 "use client";
 
+import { coverStyle } from "@/lib/match/cover";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -9,7 +11,7 @@ import { matchCompetitionName } from "@/lib/competitions/labels";
 import { getShootoutScore, resolveMatchResult } from "@/lib/utils/matchResult";
 import type { Match } from "@/lib/supabase/types";
 
-type Props = { matches: Match[] };
+type Props = { covers?: Record<string, string>; matches: Match[] };
 
 const STATUS_ORDER: Record<string, number> = {
   live: 0,
@@ -21,7 +23,7 @@ const STATUS_ORDER: Record<string, number> = {
 };
 
 /** Horizontally scrollable tape: live matches lead, then soonest upcoming — touch-swipe on mobile, mouse-drag on desktop. */
-export function LiveMatchTape({ matches: initialMatches }: Props) {
+export function LiveMatchTape({ matches: initialMatches, covers }: Props) {
   const supabase = createClient();
   const [matches, setMatches] = useState(initialMatches);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -93,13 +95,13 @@ export function LiveMatchTape({ matches: initialMatches }: Props) {
       className="flex gap-2.5 overflow-x-auto scrollbar-hide pb-1 -mx-4 px-4 sm:mx-0 sm:px-0 cursor-grab active:cursor-grabbing select-none"
     >
       {ordered.map((m) => (
-        <TapeCard key={m.id} match={m} />
+        <TapeCard key={m.id} match={m} cover={covers?.[m.id]} />
       ))}
     </div>
   );
 }
 
-function TapeCard({ match }: { match: Match }) {
+function TapeCard({ match, cover }: { cover?: string; match: Match }) {
   const isLive = match.status === "live" || match.status === "halftime";
   const isFinished = match.status === "finished";
   const showScore = isLive || isFinished;
@@ -111,6 +113,7 @@ function TapeCard({ match }: { match: Match }) {
 
   return (
     <Link
+      style={coverStyle(cover)}
       href={`/match/${match.id}`}
       draggable={false}
       className={`shrink-0 w-[168px] rounded-2xl border p-3 transition-colors ${
