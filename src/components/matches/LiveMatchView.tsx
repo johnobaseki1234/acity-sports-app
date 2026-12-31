@@ -25,8 +25,11 @@ import { formatMatchTime } from "@/lib/utils/match";
 import { humanizeEventType } from "@/lib/utils/humanizeEventType";
 import { buildPlayByPlay, formatPlayByPlayLine } from "@/lib/match/playByPlay";
 import { foulDescription } from "@/lib/match/teamFouls";
+import { missingForTab, readMatch, type MissingMatchData } from "@/lib/match/readMatch";
+import { MatchRetry } from "./MatchRetry";
 
 type Props = {
+  missing?: MissingMatchData[];
   match: Match;
   initialEvents: MatchEvent[];
   sport: Sport;
@@ -46,14 +49,15 @@ type Tab = MatchTab;
 
 const VALID_TABS: Tab[] = ["center", "box", "feed", "lineups"];
 
-export function LiveMatchView({ match: initialMatch, initialEvents, sport, roster = [], lineups: initialLineups = [], standings = null, knockoutRound = null, photos = [] }: Props) {
+export function LiveMatchView({ match: initialMatch, initialEvents, sport, roster = [], lineups: initialLineups = [], standings = null, knockoutRound = null, photos = [], missing = [] }: Props) {
   const supabase = createClient();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [storedMatch, setMatch] = useState(initialMatch);
   const [events, setEvents] = useState<MatchEvent[]>(initialEvents);
-  const match = useMemo(() => sport.slug === "football" ? correctOwnGoals(storedMatch, events) : storedMatch,
-    [storedMatch, events, sport.slug]);
+  const eventsUnavailable = missing.includes("events");
+  const match = useMemo(() => sport.slug === "football" && !eventsUnavailable ? correctOwnGoals(storedMatch, events) : storedMatch,
+    [storedMatch, events, sport.slug, eventsUnavailable]);
   const [lineups, setLineups] = useState<MatchLineup[]>(initialLineups);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
 
@@ -93,32 +97,38 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
   // scoreboard. Realtime does not backfill missed events, so every successful
   // reconnect triggers a full resync rather than trusting the gap is empty.
   const [connectionState, setConnectionState] = useState<"connected" | "reconnecting" | "offline">("connected");
+  const [stale, setStale] = useState(false);
+  const retrySync = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => {
     let cancelled = false;
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempt = 0;
+    let revision = 0;
 
     async function resync() {
+      const request = ++revision;
       const [{ data: freshMatch }, { data: freshEvents }, { data: freshLineups }] = await Promise.all([
-        supabase.from("matches").select("*").eq("id", match.id).single(),
-        supabase
+        readMatch(supabase.from("matches").select("*").eq("id", match.id).single()),
+        readMatch(supabase
           .from("match_events")
           .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
           .eq("match_id", match.id)
-          .order("created_at", { ascending: false }),
-        supabase
+          .order("created_at", { ascending: false })),
+        readMatch(supabase
           .from("match_lineups")
           .select("*, player:players(*)")
           .eq("match_id", match.id)
-          .not("submitted_at", "is", null),
+          .not("submitted_at", "is", null)),
       ]);
-      if (cancelled) return;
+      if (cancelled || request !== revision) return;
+      setStale(!freshMatch || !freshEvents || !freshLineups);
       if (freshMatch) setMatch((prev) => ({ ...prev, ...freshMatch }));
       if (freshEvents) setEvents(freshEvents as MatchEvent[]);
       if (freshLineups) setLineups(freshLineups as MatchLineup[]);
     }
+    retrySync.current = resync;
 
     function scheduleReconnect() {
       if (reconnectTimer || cancelled) return;
@@ -170,12 +180,14 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         }, () => {
           if (lineupRefetch.current) clearTimeout(lineupRefetch.current);
           lineupRefetch.current = setTimeout(async () => {
-            const { data } = await supabase
+            const { data } = await readMatch(supabase
               .from("match_lineups")
               .select("*, player:players(*)")
               .eq("match_id", match.id)
-              .not("submitted_at", "is", null);
+              .not("submitted_at", "is", null));
+            if (cancelled) return;
             if (data) setLineups(data as MatchLineup[]);
+            else setStale(true);
           }, 400);
         })
         .subscribe((status) => {
@@ -199,12 +211,14 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
       if (document.visibilityState === "visible") resync();
     }
     document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", resync);
 
     return () => {
       cancelled = true;
       if (lineupRefetch.current) clearTimeout(lineupRefetch.current);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", resync);
       if (channel) supabase.removeChannel(channel);
     };
   }, [match.id]);
@@ -240,7 +254,7 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
   };
 
   const periodScores =
-    (sport?.slug === "basketball" || sport?.slug === "volleyball") && events.length > 0
+    !eventsUnavailable && (sport?.slug === "basketball" || sport?.slug === "volleyball") && events.length > 0
       ? computePeriodScores({
           events,
           scoringRules: sport.scoring_rules,
@@ -307,11 +321,17 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         knockoutRound={knockoutRound}
         tab={tab}
         onTabChange={setTab}
-        events={events}
+        events={eventsUnavailable ? [] : events}
+        eventsUnavailable={eventsUnavailable}
         roster={roster}
       />
 
-      {tab === "center" && (
+      {missing.length > 0 ? (
+        <MatchRetry message={`Could not load match data (${missing.join(", ")}).`} />
+      ) : stale && (
+        <MatchRetry message="Some match data may be out of date." retry={() => retrySync.current()} />
+      )}
+      {!missingForTab(tab, missing) && tab === "center" && (
         <>
           <MatchCenter
             homeTeam={match.home_team}
@@ -351,7 +371,7 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         </>
       )}
 
-      {tab === "lineups" && (
+      {!missingForTab(tab, missing) && tab === "lineups" && (
         <MatchLineups
           homeTeam={match.home_team}
           awayTeam={match.away_team}
@@ -363,7 +383,7 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         />
       )}
 
-      {tab === "box" && (
+      {!missingForTab(tab, missing) && tab === "box" && (
         <BoxScore
           homeTeam={match.home_team}
           awayTeam={match.away_team}
@@ -378,7 +398,7 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
         />
       )}
 
-      {tab === "feed" && (
+      {!missingForTab(tab, missing) && tab === "feed" && (
         <>
           {/* Play-by-play — chronological, with running score variance */}
           {playByPlay.length > 0 && (

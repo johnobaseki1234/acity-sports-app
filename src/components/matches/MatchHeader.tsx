@@ -50,6 +50,7 @@ type Props = {
   displayStatus?: React.ReactNode;
   /** Football only — drives the key-incident ticker in the broadcast hero. */
   events?: MatchEvent[];
+  eventsUnavailable?: boolean;
   /** Both squads, used to resolve assist names (match_events joins only the
    *  primary player, never the assist provider). */
   roster?: Player[];
@@ -123,6 +124,7 @@ export function MatchHeader({
   onTabChange,
   displayStatus,
   events = [],
+  eventsUnavailable = false,
   roster = [],
 }: Props) {
   const isFootball = sport?.slug === "football";
@@ -185,7 +187,7 @@ export function MatchHeader({
           {/* Teams & score */}
           {isBasketball ? (
             <ScoreHero match={match} standings={standings} isLive={isLive} variant="basketball"
-              fouls={isLive || match.status === "finished" ? basketballFouls(match, events, sport.periods?.count || 4) : undefined} />
+              fouls={!eventsUnavailable && (isLive || match.status === "finished") ? basketballFouls(match, events, sport.periods?.count || 4) : undefined} />
           ) : (
             <ScoreHero
               match={match}

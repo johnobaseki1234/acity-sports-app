@@ -1,3 +1,5 @@
+import { MatchRetry } from "@/components/matches/MatchRetry";
+import { readMatch, type MissingMatchData } from "@/lib/match/readMatch";
 import { publicRecapUrl } from "@/lib/cloudinary/recapCard";
 import { leagueResults } from "@/lib/standings/leagueResults";
 import type { Metadata } from "next";
@@ -12,11 +14,11 @@ import type { Match, MatchEvent, MatchLineup, MatchPhoto, Player, Sport } from "
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
   const { id } = await params;
-  const { data: match } = await createPublicClient()
+  const { data: match } = await readMatch(createPublicClient()
     .from("matches")
     .select("home_team:teams!matches_home_team_id_fkey(name), away_team:teams!matches_away_team_id_fkey(name), status, home_score, away_score, home_shootout_score, away_shootout_score, home_team_id, away_team_id")
     .eq("id", id)
-    .maybeSingle();
+    .maybeSingle());
   if (!match) return { title: "Match" };
 
   const home = (match.home_team as unknown as { name?: string } | null)?.name ?? "TBD";
@@ -35,36 +37,46 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const supabase = await createClient();
 
-  const [{ data: match }, { data: events }, { data: lineups }, { data: photos }] = await Promise.all([
-    supabase
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) notFound();
+  const [result, { data: events }, { data: lineups }, { data: photos }] = await Promise.all([
+    readMatch(supabase
       .from("matches")
       .select(`*, home_team:teams!matches_home_team_id_fkey(*), away_team:teams!matches_away_team_id_fkey(*), season:seasons(*, sport:sports(*))`)
       .eq("id", id)
-      .single(),
-    supabase
+      .maybeSingle()),
+    readMatch(supabase
       .from("match_events")
       .select("*, player:players!match_events_player_id_fkey(*), team:teams(*)")
       .eq("match_id", id)
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })),
     // RLS already hides drafts from the public; the explicit filter keeps
     // admin/scorer sessions from leaking their own drafts onto the fan page.
-    supabase
+    readMatch(supabase
       .from("match_lineups")
       .select("*, player:players(*)")
       .eq("match_id", id)
-      .not("submitted_at", "is", null),
-    supabase.from("match_photos").select("*").eq("match_id", id).order("created_at", { ascending: false }),
+      .not("submitted_at", "is", null)),
+    readMatch(supabase.from("match_photos").select("*").eq("match_id", id).order("created_at", { ascending: false })),
   ]);
 
-  if (!match) notFound();
-  if (!match.season?.sport) notFound();
+  if (result.available && !result.data) notFound();
+  const match = result.data;
+  if (!match?.season?.sport) {
+    return <MatchRetry message="This match could not load. Check your connection and try again." />;
+  }
 
-  const { data: roster } = await supabase
+  const { data: roster } = await readMatch(supabase
     .from("players")
     .select("*")
     .in("team_id", [match.home_team_id, match.away_team_id])
     .eq("is_active", true)
-    .order("jersey_number", { ascending: true });
+    .order("jersey_number", { ascending: true }));
+
+  const missing: MissingMatchData[] = [];
+  if (!events) missing.push("events");
+  if (!lineups) missing.push("lineups");
+  if (!roster) missing.push("roster");
+  if (!photos) missing.push("photos");
 
   // Scoreboard team records come from the same standings table the /standings
   // page uses. Basketball reads W–L + seed; football additionally reads draws
@@ -106,9 +118,9 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
       .from("tournament_nodes")
       .select("round_number")
       .eq("season_id", node.season_id);
-    const totalRounds = Math.max(1, ...(siblingRounds ?? []).map((r) => r.round_number as number));
+    const totalRounds = siblingRounds?.length ? Math.max(...siblingRounds.map((r) => r.round_number as number)) : 0;
     // Bracket columns are plural ("Semi-finals"); a single tie reads singular.
-    knockoutRound = roundLabel(node.round_number as number, totalRounds).replace(/finals$/, "final");
+    if (totalRounds) knockoutRound = roundLabel(node.round_number as number, totalRounds).replace(/finals$/, "final");
   }
 
   return (
@@ -119,6 +131,8 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
         {match.home_team?.name ?? "TBD"} vs {match.away_team?.name ?? "TBD"}
       </h1>
       <LiveMatchView
+        key={id + missing.join()}
+        missing={missing}
         match={{ ...match, recap_card_url: match.recap_card_url ? publicRecapUrl(match.recap_card_url, match.id) : null } as Match}
         initialEvents={(events ?? []) as MatchEvent[]}
         sport={match.season.sport as Sport}
