@@ -18,25 +18,33 @@ const SPORT_LABELS: Record<string, string> = {
 
 export function OnboardingGrid({ schools, seasons }: Props) {
   const router = useRouter();
-  const { leagueIds, ready, saveSelection } = useLeagueOfInterest();
+  const { leagueIds, ready, saveSelection, account, saving, failed, refresh, completed } = useLeagueOfInterest();
   const [storageError, setStorageError] = useState(false);
   const [selected, setSelected] = useState<string[]>(leagueIds);
 
-  // leagueIds loads from localStorage asynchronously (always [] on first
-  // render), so the useState initializer above misses it — sync once it's
-  // actually loaded, so a returning visitor sees their prior picks checked.
+  const dirty = useRef(false);
   useEffect(() => {
+    dirty.current = false;
+    setStorageError(false);
+  }, [account]);
+
+  // A focus refresh must not replace a selection the visitor is still editing.
+  useEffect(() => {
+    if (dirty.current) return;
     setSelected(leagueIds.filter(id => seasons.some(s => s.id === id)));
-  }, [leagueIds, seasons]);
+  }, [leagueIds, seasons, account]);
 
   function toggle(seasonId: string) {
+    if (!ready || saving || failed) return;
+    dirty.current = true;
     setSelected((prev) =>
       prev.includes(seasonId) ? prev.filter((id) => id !== seasonId) : [...prev, seasonId]
     );
   }
 
-  function finish() {
-    if (!saveSelection(selected)) {
+  async function finish() {
+    setStorageError(false);
+    if (!await saveSelection(selected)) {
       setStorageError(true);
       return;
     }
@@ -69,9 +77,10 @@ export function OnboardingGrid({ schools, seasons }: Props) {
         <p className="text-sm text-zinc-400 mt-2 max-w-md mx-auto">
           Your first pick opens first in Standings and Stats. Leave all leagues unselected to browse everything.
         </p>
+        {account && <p className="mt-2 text-xs text-zinc-400">Your choices sync across devices signed in to this account.</p>}
       </div>
 
-      <div className="space-y-5">
+      <fieldset disabled={!ready || saving || failed} className="min-w-0 space-y-5">
         {/* School-grouped view (multi-university) */}
         {useSchoolGroups &&
           schools.map((school) => {
@@ -112,20 +121,25 @@ export function OnboardingGrid({ schools, seasons }: Props) {
               <p className="text-xs text-zinc-600 mt-1">Check back when the season kicks off</p>
             </div>
           ))}
-      </div>
+      </fieldset>
 
-      {storageError && (
+      {failed ? (
         <p role="alert" className="mt-4 text-sm text-amber-300">
-          This browser blocked saving your leagues. <button className="underline" onClick={() => router.push("/standings")}>View standings without saving</button>
+          Could not load your saved leagues. <button className="underline" onClick={refresh}>Try again</button>
+        </p>
+      ) : storageError && (
+        <p role="alert" className="mt-4 text-sm text-amber-300">
+          {account ? "Could not confirm your save. Try again." : "This browser blocked saving your leagues."}{" "}
+          <button className="underline" onClick={() => router.push("/standings")}>View standings without saving</button>
         </p>
       )}
       <button
-        disabled={!ready}
+        disabled={!ready || saving || failed}
         onClick={finish}
-        className="w-full mt-6 h-12 rounded-2xl bg-fenrix-volt text-black font-black hover:bg-fenrix-volt/90 transition active:scale-95"
+        className="w-full mt-6 h-12 rounded-2xl bg-fenrix-volt text-black font-black hover:bg-fenrix-volt/90 transition active:scale-95 disabled:opacity-50"
       >
-        {selected.length === 0
-          ? "Skip for now"
+        {saving ? "Saving…" : failed ? "Saved leagues unavailable" : !ready ? "Loading leagues…" : selected.length === 0
+          ? completed && leagueIds.length ? "Clear my leagues" : "Skip for now"
           : `Continue with ${selected.length} league${selected.length === 1 ? "" : "s"}`}
       </button>
     </div>

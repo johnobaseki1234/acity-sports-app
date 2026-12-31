@@ -8,7 +8,13 @@ import StandingsRootPage from "./page";
 const { router, order } = vi.hoisted(() => ({ router: { replace: vi.fn() }, order: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ order }) }) }) }),
+  createClient: () => ({
+    auth: { onAuthStateChange: (callback: (event: string, session: null) => void) => {
+      callback("INITIAL_SESSION", null);
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    } },
+    from: () => ({ select: () => ({ eq: () => ({ order }) }) }),
+  }),
 }));
 
 const seasons = [
@@ -60,9 +66,10 @@ it("distinguishes failed reads from a real empty season", async () => {
   expect(router.replace).not.toHaveBeenCalled();
 });
 
-it("lets a fan browse all leagues without replacing their follows", () => {
+it("lets a fan browse all leagues without replacing their follows", async () => {
   localStorage.setItem("fenrix_league_ids", '["old","b"]');
   render(<LeagueTags mode="route" activeSportSlug="football" activeSeasonId="b" seasons={seasons} routeBase="/standings" />);
+  await screen.findByText("Update leagues");
   expect(screen.queryByText("ACBL")).toBeNull();
   expect(screen.getByText("Update leagues")).toBeInTheDocument();
   fireEvent.click(screen.getByText("Show all"));

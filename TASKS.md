@@ -46,7 +46,8 @@
 - [ ] Completed and incomplete passes
 - [ ] Registration, recovery and role destinations
 - [x] Device preferences, standings and season rollover. Standings and Stats use the first active pick, allow browsing all leagues and prompt visitors to replace expired picks. Failed league reads can be retried.
-- [ ] Verify signed-in preference storage and cross-device sync on High before any database changes.
+- [x] Align signed-in league picks with the existing followed_leagues column. Tested account switching, clearing, retries and ordered restore with simulated accounts in separate browser profiles. Live schema and empty table confirmed read-only.
+- [ ] Verify live preference policies with [the metadata query](docs/preference-check.sql) and test authenticated saves on isolated data with approval. The empty table cannot prove row isolation. No database changes made.
 - [ ] Competition and roster readiness
 - [x] Edit Season checks active registrations, roster sizes, missing positions and listed keepers. Group previews count unassigned teams and uneven draws. Six tests, a production build and isolated Chrome demos passed.
 - [ ] Confirm team eligibility and correct missing positions with the organizer before scheduling. No roster edits or draws performed.

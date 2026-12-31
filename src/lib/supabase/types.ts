@@ -76,9 +76,8 @@ export type School = {
 
 export type UserPreferences = {
   user_id: string;
-  favorite_season_ids: string[];
-  onboarding_completed: boolean;
-  updated_at: string;
+  followed_leagues: string[] | null;
+  updated_at: string | null;
 };
 
 export type Team = {

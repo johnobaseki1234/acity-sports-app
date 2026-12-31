@@ -38,7 +38,7 @@ type RouteProps = {
 };
 
 export function LeagueTags(props: FilterProps | RouteProps) {
-  const { leagueIds, ready } = useLeagueOfInterest();
+  const { leagueIds, ready, failed, refresh } = useLeagueOfInterest();
   const [expanded, setExpanded] = useState(false);
   const picked = selectedLeagues(props.seasons, leagueIds);
   const personal = props.mode === "route" ? props.routeBase === "/standings" : props.basePath === "/leaders";
@@ -68,7 +68,11 @@ export function LeagueTags(props: FilterProps | RouteProps) {
       <Link className="inline-flex min-h-10 items-center text-sm font-semibold text-zinc-300 hover:text-fenrix-volt" href="/onboarding">
         {leagueIds.length > picked.length ? "Update leagues" : "Choose leagues"}
       </Link>
-      {leagueIds.length > picked.length && (
+      {failed ? (
+        <p role="alert" className="w-full text-sm text-amber-300">
+          Saved leagues unavailable. <button type="button" className="underline" onClick={refresh}>Try again</button>
+        </p>
+      ) : leagueIds.length > picked.length && (
         <p className="w-full text-sm text-amber-300">Some saved seasons are no longer active. Choose which leagues to follow this season.</p>
       )}
     </div>
