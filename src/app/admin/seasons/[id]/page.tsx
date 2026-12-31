@@ -195,7 +195,7 @@ export default async function EditSeasonPage({ params }: { params: Promise<{ id:
       <div className="max-w-lg">
         <SeasonForm season={typed} sports={(sports ?? []) as Sport[]} schools={(schools ?? []) as School[]} priorSeasons={priorSeasons} />
       </div>
-      {(isFootballLeague || isBasketballLeague) && <SeasonReadiness report={report} football={isFootballLeague} />}
+      {(isFootballLeague || isBasketballLeague) && <SeasonReadiness report={report} football={isFootballLeague} squadSize={typed.squad_size} />}
       {panel}
       {/* Any real league (any sport, any school) can roll forward into a new
           season — not just the ones with a football-style cup/CL lineage. */}

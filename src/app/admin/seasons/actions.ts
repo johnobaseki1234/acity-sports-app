@@ -56,6 +56,9 @@ export async function startNextSeason(input: {
   ) {
     return { ok: false, error: "Set valid start and end dates." };
   }
+  if (new Date(input.endDate) < new Date(input.startDate)) {
+    return { ok: false, error: "The season must end on or after its start date." };
+  }
 
   const admin = await checkAdmin();
   if (!admin.ok) return { ok: false, error: admin.error };

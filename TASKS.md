@@ -50,6 +50,9 @@
 - [x] Align signed-in league picks with the existing followed_leagues column. Tested account switching, clearing, retries and ordered restore with simulated accounts in separate browser profiles. Live schema and empty table confirmed read-only.
 - [ ] Verify live preference policies with [the metadata query](docs/preference-check.sql) and test authenticated saves on isolated data with approval. The empty table cannot prove row isolation. No database changes made.
 - [ ] Competition and roster readiness
+- [x] Check complete registrations and fixture lists before league and group draws. Stop league regeneration on live, paused, postponed or cancelled games. Generate games at 16:00 Ghana time and flag incorrect season sizes and reversed rollover dates. Tested with 18 focused cases and isolated Chrome controls.
+- [ ] Organizer to confirm eligibility and the intended football season. Current public Academic City registration check found two football teams and four basketball teams meeting roster minimums. Both football teams list keepers. The current football squad size is unset. Historical leagues need separate review.
+- [ ] High — protect concurrent schedule changes and prevent partial rollover if registration copying fails. Get approval before database changes.
 - [x] Edit Season checks active registrations, roster sizes, missing positions and listed keepers. Group previews count unassigned teams and uneven draws. Six tests, a production build and isolated Chrome demos passed.
 - [ ] Confirm team eligibility and correct missing positions with the organizer before scheduling. No roster edits or draws performed.
 - [x] Use Ghana time for match, bracket, series and cup scheduling. Build and 297 tests passed. Chrome tested MatchForm with simulated saves from Los Angeles and Tokyo. Other scheduling panels still need a pilot rehearsal.

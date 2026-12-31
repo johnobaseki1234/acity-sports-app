@@ -1,5 +1,6 @@
 "use server";
 
+import { loadRegistrations } from "@/lib/competitions/readiness";
 import { createClient } from "@/lib/supabase/server";
 import { checkAdmin, auditLog } from "@/lib/auth/adminGuard";
 import { revalidatePath } from "next/cache";
@@ -90,25 +91,26 @@ export async function generateLeagueFixtures(input: {
   }
   const gap = input.daysBetweenWeeks && input.daysBetweenWeeks > 0 ? input.daysBetweenWeeks : 7;
 
-  const { data: teamRows } = await supabase
-    .from("season_teams")
-    .select("team:teams(id, is_active)")
-    .eq("season_id", season.id);
-  const teamIds = (teamRows ?? [])
-    .map((r) => firstOf(r.team as { id: string; is_active: boolean } | { id: string; is_active: boolean }[]))
-    .filter((t): t is { id: string; is_active: boolean } => !!t && t.is_active !== false)
-    .map((t) => t.id);
+  const pool = await loadRegistrations(supabase, season.id);
+  if (!pool) return { ok: false, error: "Could not verify all registrations. Check the team list and retry." };
+  const teamIds = pool.teams.map(team => team.id);
   if (teamIds.length < 2) return { ok: false, error: "Enrol at least 2 active teams first." };
 
   // Existing league fixtures (exclude friendlies, playoff-series games, and
   // any cup-stage fixtures living in this same season).
-  const { data: existing } = await supabase
+  const { data: existing, error: readError, count } = await supabase
     .from("matches")
-    .select("id, home_team_id, away_team_id, status, match_type, playoff_series_id, stage")
+    .select("id, home_team_id, away_team_id, status, match_type, playoff_series_id, stage", { count: "exact" })
     .eq("season_id", season.id);
-  const leagueMatches = (existing ?? []).filter(
+  if (readError || !existing || existing.length !== count) {
+    return { ok: false, error: "Could not verify every fixture. Reload before generating the schedule." };
+  }
+  const leagueMatches = existing.filter(
     (m) => m.match_type !== "friendly" && !m.playoff_series_id && matchStage(m) === "league"
   );
+  if (leagueMatches.some(m => m.status !== "scheduled" && m.status !== "finished")) {
+    return { ok: false, error: "Review live, paused, postponed or cancelled league games before regenerating fixtures." };
+  }
   const finished = leagueMatches.filter((m) => m.status === "finished");
   const unplayed = leagueMatches.filter((m) => m.status !== "finished");
 
@@ -138,8 +140,8 @@ export async function generateLeagueFixtures(input: {
     .filter((f) => !consumedPairs.has(pairingKey(f.homeId, f.awayId)))
     .map((f) => {
       const when = new Date(start);
-      when.setDate(when.getDate() + (f.round - 1) * gap);
-      when.setHours(16, 0, 0, 0);
+      when.setUTCDate(when.getUTCDate() + (f.round - 1) * gap);
+      when.setUTCHours(16, 0, 0, 0);
       return {
         season_id: season.id,
         home_team_id: f.homeId,
@@ -197,16 +199,20 @@ export async function drawGroupStage(input: {
   if (!input.startDate || Number.isNaN(new Date(input.startDate).getTime())) {
     return { ok: false, error: "Set a valid first-round date." };
   }
-  const groupCount = input.groupCount && input.groupCount >= 2 ? input.groupCount : 2;
+  const groupCount = input.groupCount ?? 2;
+  if (![2, 3, 4].includes(groupCount)) return { ok: false, error: "Choose 2, 3 or 4 groups." };
   const gap = input.daysBetweenRounds && input.daysBetweenRounds > 0 ? input.daysBetweenRounds : 7;
 
   // Guard: never reshuffle a group stage that's already underway. Only this
   // stage's fixtures count — league games happening alongside don't lock it.
-  const { data: seasonMatches } = await supabase
+  const { data: seasonMatches, error: readError, count } = await supabase
     .from("matches")
-    .select("id, status, stage")
+    .select("id, status, stage", { count: "exact" })
     .eq("season_id", season.id);
-  const cupMatches = ((seasonMatches ?? []) as { id: string; status: string; stage?: CompetitionStage | null }[]).filter(
+  if (readError || !seasonMatches || seasonMatches.length !== count) {
+    return { ok: false, error: "Could not verify every fixture. Reload before drawing groups." };
+  }
+  const cupMatches = (seasonMatches as { id: string; status: string; stage?: CompetitionStage | null }[]).filter(
     (m) => matchStage(m) === "fa_cup"
   );
   const played = cupMatches.filter((m) => m.status !== "scheduled");
@@ -218,14 +224,9 @@ export async function drawGroupStage(input: {
   }
 
   // The pool is the league's own registrations.
-  const { data: poolRows } = await supabase
-    .from("season_teams")
-    .select("team:teams(id, is_active)")
-    .eq("season_id", season.id);
-  const teamIds = (poolRows ?? [])
-    .map((r) => firstOf(r.team as { id: string; is_active: boolean } | { id: string; is_active: boolean }[]))
-    .filter((t): t is { id: string; is_active: boolean } => !!t && t.is_active !== false)
-    .map((t) => t.id);
+  const pool = await loadRegistrations(supabase, season.id);
+  if (!pool) return { ok: false, error: "Could not verify all registrations. Check the team list and retry." };
+  const teamIds = pool.teams.map(team => team.id);
   if (teamIds.length < groupCount * 2) {
     return { ok: false, error: `Need at least ${groupCount * 2} active teams in the league.` };
   }
@@ -252,8 +253,8 @@ export async function drawGroupStage(input: {
   const start = new Date(input.startDate);
   const toInsert = fixtures.map((f) => {
     const when = new Date(start);
-    when.setDate(when.getDate() + (f.round - 1) * gap);
-    when.setHours(16, 0, 0, 0);
+    when.setUTCDate(when.getUTCDate() + (f.round - 1) * gap);
+    when.setUTCHours(16, 0, 0, 0);
     return {
       season_id: season.id,
       stage: "fa_cup" as const,

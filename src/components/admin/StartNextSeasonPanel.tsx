@@ -62,12 +62,13 @@ export function StartNextSeasonPanel({ seasonId, seasonName }: { seasonId: strin
             </div>
             <div>
               <label className="label">End date</label>
-              <input type="date" className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
+              <input type="date" min={start} className="input" value={end} onChange={(e) => setEnd(e.target.value)} />
             </div>
           </div>
+          {end && start && end < start && <p role="alert" className="text-sm text-amber-500">The season must end on or after its start date.</p>}
           <div className="flex gap-2">
             <button
-              disabled={busy || !name.trim() || !start || !end}
+              disabled={busy || !name.trim() || !start || !end || end < start}
               onClick={async () => {
                 setErr(null);
                 setBusy(true);

@@ -85,7 +85,7 @@ export function GroupStagePanel({
           </p>
           <div className="flex flex-wrap items-end gap-3">
             <div>
-              <label className="label">First round date</label>
+              <label className="label">First round date · 16:00 Ghana</label>
               <input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
             </div>
             <div>

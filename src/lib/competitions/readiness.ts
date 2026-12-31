@@ -20,7 +20,7 @@ export function checkSquad(sport: Sport, members: Member[]) {
   return { count: active.length, issues };
 }
 
-export async function loadReadiness(db: Awaited<ReturnType<typeof createClient>>, id: string, sport: Sport) {
+export async function loadRegistrations(db: Awaited<ReturnType<typeof createClient>>, id: string) {
   const registrations = await db.from("season_teams")
     .select("group_label, team:teams(id,name,short_name,is_active)", { count: "exact" })
     .eq("season_id", id);
@@ -35,6 +35,13 @@ export async function loadReadiness(db: Awaited<ReturnType<typeof createClient>>
   }
   const teams = rows.filter(r => r.team.is_active !== false).map(r => r.team)
     .sort((a, b) => a.name.localeCompare(b.name));
+  return { rows, teams };
+}
+
+export async function loadReadiness(db: Awaited<ReturnType<typeof createClient>>, id: string, sport: Sport) {
+  const registrations = await loadRegistrations(db, id);
+  if (!registrations) return null;
+  const { rows, teams } = registrations;
   const players: Member[] = [];
   while (teams.length) {
     const { data, error, count } = await db.from("players")

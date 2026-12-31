@@ -38,11 +38,11 @@ export function LeagueFixturesCard({
     <>
       <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
         {teamCount} teams → <b>{totalMatches} matches</b> across <b>{weeks} matchweeks</b>, randomised order,
-        home/away balanced. Finished results are preserved; only unplayed fixtures are (re)generated.
+        home/away balanced. Scheduled games will be replaced. Finished results are preserved.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <div>
-          <label className="label">First matchweek date</label>
+          <label className="label">First matchweek date · 16:00 Ghana</label>
           <input type="date" className="input" value={start} onChange={(e) => setStart(e.target.value)} />
         </div>
         <div>
