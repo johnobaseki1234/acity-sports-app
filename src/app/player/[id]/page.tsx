@@ -1,3 +1,4 @@
+import { MatchRetry } from "@/components/matches/MatchRetry";
 import type { Metadata } from "next";
 import { createPublicClient } from "../../../lib/supabase/public";
 import { notFound } from "next/navigation";
@@ -195,13 +196,14 @@ async function getTeamCompetition(
   supabase: SupabaseLike,
   teamId: string
 ): Promise<{ sport: Sport; leagueName: string | null } | null> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("season_teams")
     .select(
       "season:seasons(id, name, is_active, is_tournament, is_friendlies, competition_kind, sport:sports(*))"
     )
     .eq("team_id", teamId);
 
+  if (error) throw new Error("Competition unavailable");
   const seasons = (data ?? [])
     .map((r) => one(r.season as SeasonRow | SeasonRow[]))
     .filter((s): s is SeasonRow => Boolean(s));
@@ -440,27 +442,14 @@ export async function generateMetadata({ params }: PlayerPageProps): Promise<Met
   };
 }
 
-export default async function PlayerProfilePage({ params, searchParams }: PlayerPageProps) {
-  const { id } = await params;
-  const { fromMatch } = await searchParams;
-  const supabase = createPublicClient();
-
-  const { data: player, error: playerError } = await supabase
-    .from("players")
-    .select("*, team:teams(*)")
-    .eq("id", id)
-    .single();
-
-  if (playerError || !player) {
-    notFound();
-  }
-
+async function loadPlayerStats(supabase: SupabaseLike, player: Player & { team?: Team }) {
   let records = [player];
   if (player.athlete_key) {
-    const { data: linked } = await supabase
+    const { data: linked, error: linkedError } = await supabase
       .from("players")
       .select("*, team:teams(*)")
       .eq("athlete_key", player.athlete_key);
+    if (linkedError) throw new Error("Linked profiles unavailable");
     if (linked && linked.length > 0) records = linked;
   }
 
@@ -477,15 +466,17 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
   // league, not every basketball player Fenrix has ever stored.
   const teamIds = [...new Set(records.map((r) => r.team_id as string))];
 
-  const { data: seasonRows } = await supabase
+  const { data: seasonRows, error: seasonRowsError } = await supabase
     .from("season_teams")
     .select("season_id")
     .in("team_id", teamIds);
+  if (seasonRowsError) throw new Error("Seasons unavailable");
   const seasonIds = [...new Set((seasonRows ?? []).map((r) => r.season_id as string))];
 
-  const { data: peerRows } = seasonIds.length
+  const { data: peerRows, error: peerRowsError } = seasonIds.length
     ? await supabase.from("season_teams").select("team_id").in("season_id", seasonIds)
-    : { data: [] as { team_id: string }[] };
+    : { error: null, data: [] as { team_id: string }[] };
+  if (peerRowsError) throw new Error("League teams unavailable");
   const peerTeamIds = [...new Set([...(peerRows ?? []).map((r) => r.team_id as string), ...teamIds])];
 
   const STAT_COLUMNS =
@@ -493,10 +484,11 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
     "two_pointers_made, two_pointers_attempted, three_pointers_made, three_pointers_attempted, " +
     "free_throws_made, free_throws_attempted, rebounds, steals, blocks, turnovers, personal_fouls";
 
-  const { data: statRows } = await supabase
+  const { data: statRows, error: statRowsError } = await supabase
     .from("player_stats")
     .select(STAT_COLUMNS)
     .in("team_id", peerTeamIds);
+  if (statRowsError) throw new Error("Player stats unavailable");
   const allStats = (statRows ?? []) as unknown as Record<string, unknown>[];
 
   // Chunked: a whole league's roster in a single `.in()` builds a URL several
@@ -520,7 +512,7 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
 
   // Team connection: coaching staff and standing squad roles, one query each
   // across every team this athlete belongs to.
-  const [{ data: staffRows }, { data: roleRows }] = await Promise.all([
+  const [{ data: staffRows, error: staffRowsError }, { data: roleRows, error: roleRowsError }] = await Promise.all([
     supabase
       .from("team_staff")
       .select("team_id, name, role")
@@ -534,6 +526,7 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
       .eq("is_active", true),
   ]);
 
+  if (staffRowsError || roleRowsError) throw new Error("Team details unavailable");
   const blocks: SportStatBlock[] = [];
   for (const rec of records) {
     const competition = await getTeamCompetition(supabase, rec.team_id);
@@ -651,6 +644,28 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
     });
   }
 
+  return blocks;
+}
+
+export default async function PlayerProfilePage({ params, searchParams }: PlayerPageProps) {
+  const { id } = await params;
+  const { fromMatch } = await searchParams;
+  const supabase = createPublicClient();
+
+  const { data: player, error: playerError } = await supabase
+    .from("players")
+    .select("*, team:teams(*)")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (playerError?.code === "22P02") notFound();
+  if (playerError) return <MatchRetry message="Could not load this player. Please try again." />;
+  if (!player) {
+    notFound();
+  }
+
+  const stats = await loadPlayerStats(supabase, player).catch(() => null);
+  const blocks = stats ?? [];
   // The hero speaks for the record that was actually opened.
   const heroBlock = blocks.find((b) => b.playerId === player.id) ?? blocks[0] ?? null;
   const team: Team | null = player.team ?? null;
@@ -848,7 +863,11 @@ export default async function PlayerProfilePage({ params, searchParams }: Player
         )}
 
         {/* Sport-specific performance, form, awards, team connection, matches */}
-        <PlayerStatsTabs blocks={blocks} />
+        {stats === null ? (
+          <MatchRetry message="Player stats are temporarily unavailable." />
+        ) : (
+          <PlayerStatsTabs blocks={blocks} />
+        )}
 
         {/* Future modules (heat maps, shot maps, passing network, radar,
             career stats, season comparison, scouting report, media gallery)

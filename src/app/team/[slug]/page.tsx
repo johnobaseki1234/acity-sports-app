@@ -1,3 +1,4 @@
+import { MatchRetry } from "@/components/matches/MatchRetry";
 import type { Metadata } from "next";
 import { createPublicClient } from "../../../lib/supabase/public";
 import { notFound } from "next/navigation";
@@ -54,13 +55,14 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
     .from("teams")
     .select("*")
     .eq("slug", slug)
-    .single();
+    .maybeSingle();
 
-  if (teamError || !team) {
+  if (teamError) return <MatchRetry message="Could not load this team. Please try again." />;
+  if (!team) {
     notFound();
   }
 
-  const [{ data: players, error: playersError }, { data: matches, error: matchesError }, { data: staffRows }] = await Promise.all([
+  const [{ data: players, error: playersError }, { data: matches, error: matchesError }, { data: staffRows, error: staffError }] = await Promise.all([
     supabase
       .from("players")
       .select("*")
@@ -80,13 +82,7 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
   ]);
   const staff = (staffRows ?? []) as TeamStaff[];
 
-  if (playersError) {
-    throw new Error(`Unable to load team roster: ${playersError.message}`);
-  }
-  if (matchesError) {
-    throw new Error(`Unable to load team matches: ${matchesError.message}`);
-  }
-
+  let statsUnavailable = false;
   const allPlayers = (players ?? []) as Player[];
   // A missing status (pre-migration rows) is treated as active.
   const activeRoster = allPlayers.filter((p) => (p.status ?? "active") === "active");
@@ -98,10 +94,11 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
   const gamesByPlayer = new Map<string, number>();
   if (allPlayers.length > 0) {
     const playerIds = allPlayers.map((p) => p.id);
-    const [{ data: careerStats }, { data: gameCounts }] = await Promise.all([
+    const [{ data: careerStats, error: statsError }, { data: gameCounts, error: countsError }] = await Promise.all([
       supabase.from("player_stats").select("*").in("player_id", playerIds),
       supabase.from("player_game_counts").select("player_id, games_played").in("player_id", playerIds),
     ]);
+    statsUnavailable = Boolean(statsError || countsError);
     for (const row of (careerStats ?? []) as CareerStats[]) {
       statsByPlayer.set(row.player_id, row);
     }
@@ -113,7 +110,7 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
   // The team's sport drives which roster columns render — detect it from the
   // team's league enrolment (reliable even with zero games played), falling
   // back to the sport tagged on any player's stats row.
-  const { data: sportRows } = await supabase
+  const { data: sportRows, error: sportError } = await supabase
     .from("season_teams")
     .select("season:seasons(sport:sports(slug))")
     .eq("team_id", team.id);
@@ -123,6 +120,14 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
       .find(Boolean) ??
     [...statsByPlayer.values()].map((s) => s.sport_slug).find(Boolean) ??
     null;
+
+  const unavailable = [
+    playersError && "roster",
+    matchesError && "fixtures and results",
+    staffError && "staff",
+    statsUnavailable && "player stats",
+    sportError && !teamSportSlug && "sport",
+  ].filter(Boolean);
 
   const rosterWithAverages = activeRoster
     .map((player) => {
@@ -179,30 +184,32 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
           )}
           <div className="text-center sm:text-left flex-1">
             <h1 className="text-3xl sm:text-4xl font-black tracking-tight">{team.name}</h1>
-            <p className="text-white/70 font-semibold mt-1 tabular-nums">
+            {!matchesError && <p className="text-white/70 font-semibold mt-1 tabular-nums">
               {/* Basketball has no draws — showing "0D" on every team is noise, not information. */}
               Record: <span className="text-fenrix-volt">{wins}W</span>{" "}
               {teamSportSlug !== "basketball" && <>· {draws}D </>}
               ·{" "}
               <span className="text-fenrix-crimson">{losses}L</span>
-            </p>
+            </p>}
             <FollowButton entityType="team" entityId={team.id} />
           </div>
         </div>
       </div>
 
+      {unavailable.length > 0 && <MatchRetry message={`Could not load: ${unavailable.join(", ")}.`} />}
+
       {/* Coaching staff — shown before the roster; staff are not players. */}
       {staff.length > 0 && <CoachingStaff staff={staff} />}
 
       {/* Football team totals — never basketball metrics. */}
-      {teamSportSlug === "football" && (
+      {!playersError && !statsUnavailable && teamSportSlug === "football" && (
         <FootballTeamStats
           rows={activeRoster.map((p) => statsByPlayer.get(p.id)).filter(Boolean) as CareerStats[]}
         />
       )}
 
       {/* Scouting Matrix — dense roster table, sorted by per-game impact */}
-      <section>
+      {!playersError && <section>
         <div className="flex items-center gap-2 mb-4">
           <Users className="h-5 w-5 text-fenrix-volt" strokeWidth={2.25} />
           <h2 className="text-xl font-black tracking-tight text-white">Roster</h2>
@@ -213,6 +220,10 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
 
         {activeRoster.length === 0 ? (
           <p className="text-zinc-500 text-sm">No active players on this team yet.</p>
+        ) : statsUnavailable ? (
+          <ul className="space-y-2">{activeRoster.map((player) => (
+            <li key={player.id}><Link className="font-semibold text-white hover:underline" href={`/player/${player.id}`}>{player.name}</Link></li>
+          ))}</ul>
         ) : teamSportSlug === "football" ? (
           <FootballRoster
             roster={activeRoster}
@@ -229,9 +240,9 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
         ) : (
           <ScoutingMatrix rows={rosterWithAverages} teamColor={team.primary_color} />
         )}
-      </section>
+      </section>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      {!matchesError && <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="rounded-2xl border border-white/10 bg-zinc-900/70 p-5">
           <h2 className="text-sm font-black uppercase tracking-wider text-zinc-300 mb-4 pb-2 border-b border-white/10">
             Upcoming Fixtures
@@ -269,7 +280,7 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
       {/* Historic archive — preserved without cluttering the active roster */}
       {(alumni.length > 0 || retired.length > 0) && (

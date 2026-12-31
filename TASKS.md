@@ -53,6 +53,7 @@
 - [ ] Confirm team eligibility and correct missing positions with the organizer before scheduling. No roster edits or draws performed.
 - [x] Use Ghana time for match, bracket, series and cup scheduling. Build and 297 tests passed. Chrome tested MatchForm with simulated saves from Los Angeles and Tokyo. Other scheduling panels still need a pilot rehearsal.
 - [ ] Errors and retry states
+- [x] Public team and player profiles distinguish missing records from outages. Team sections recover independently and player bios stay visible when stats fail. Production build, 71 focused tests and eight local Chrome demo cases passed.
 - [x] Match Center distinguishes unavailable reads from missing matches, keeps working tabs accessible, hides incomplete stats and offers retry for stale data. Production build, 90 focused tests and local Chrome outage simulations passed.
 - [x] Home and admin match lists use Ghana dates, keep available games visible on a partial outage and offer retry. The admin picker preserves its selection until both lists return. Five tests, production build and local Chrome demos passed.
 - [x] Search page and global search distinguish failures from empty results, keep available categories, retry the current query and ignore late responses.
