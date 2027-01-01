@@ -1,3 +1,5 @@
+import { readPages } from "@/lib/supabase/batch";
+import { MatchRetry } from "@/components/matches/MatchRetry";
 ﻿import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { Plus, UserRound } from "lucide-react";
@@ -5,28 +7,30 @@ import { AdminRowActions } from "@/components/admin/AdminRowActions";
 import { setPlayerHidden, deletePlayer } from "./actions";
 import type { Player, Team } from "@/lib/supabase/types";
 
-type PlayerWithTeam = Player & { team?: Team };
+type PlayerWithTeam = Omit<Player, "team"> & { team: Team | Team[] | null };
 
 export default async function PlayersPage() {
   const supabase = await createClient();
 
-  const [{ data: playersRaw }, { data: teamsRaw }] = await Promise.all([
-    supabase
-      .from("players")
+  const players = await readPages<PlayerWithTeam>((from, to) =>
+    supabase.from("players")
       .select("*, team:teams(*)")
-      .order("name"),
-    supabase.from("teams").select("*").order("name"),
-  ]);
+      .order("name").order("id").range(from, to)
+  ).catch(() => null);
 
-  const players = (playersRaw ?? []) as PlayerWithTeam[];
-  const teams = (teamsRaw ?? []) as Team[];
+  if (!players) return <MatchRetry message="Could not load the player list." />;
+
+  const teams = new Map<string, Team>();
 
   // Group players by team
   const byTeam = new Map<string, PlayerWithTeam[]>();
   const noTeam: PlayerWithTeam[] = [];
 
   for (const p of players) {
-    if (p.team_id && p.team) {
+    const team = Array.isArray(p.team) ? p.team[0] : p.team;
+    if (p.team_id && !team) return <MatchRetry message="Could not verify all player teams." />;
+    if (p.team_id && team) {
+      teams.set(p.team_id, team);
       const list = byTeam.get(p.team_id) ?? [];
       list.push(p);
       byTeam.set(p.team_id, list);
@@ -35,7 +39,7 @@ export default async function PlayersPage() {
     }
   }
 
-  const teamsWithPlayers = teams.filter((t) => byTeam.has(t.id));
+  const teamsWithPlayers = Array.from(teams.values()).sort((a, b) => a.name.localeCompare(b.name));
 
   return (
     <div className="space-y-8">

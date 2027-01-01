@@ -1,3 +1,5 @@
+import { readPages } from "@/lib/supabase/batch";
+import { MatchRetry } from "@/components/matches/MatchRetry";
 ﻿import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { Users, Trophy } from "lucide-react";
@@ -8,7 +10,7 @@ import type { Team, Season } from "@/lib/supabase/types";
 
 type SeasonTeamRow = {
   season_id: string;
-  team: Team;
+  team: Team | Team[] | null;
 };
 
 type SeasonWithTeams = Season & { teams: Team[] };
@@ -24,31 +26,36 @@ export const metadata = { title: "Leagues", description: "Every active league an
 export default async function LeaguesPage() {
   const supabase = await createClient();
 
-  const [{ data: seasonsRaw }, { data: seasonTeamsRaw }] = await Promise.all([
-    supabase
-      .from("seasons")
+  const [seasons, seasonTeams] = await Promise.all([
+    readPages<Season>((from, to) => supabase.from("seasons")
       .select("*, sport:sports(*)")
-      .order("is_active", { ascending: false })
-      .order("name"),
-    supabase
-      .from("season_teams")
-      .select("season_id, team:teams(*)"),
+      .order("is_active", { ascending: false }).order("name").order("id").range(from, to)
+    ).catch(() => null),
+    readPages<SeasonTeamRow>((from, to) => supabase.from("season_teams")
+      .select("season_id, team:teams(*)")
+      .order("id").range(from, to)
+    ).catch(() => null),
   ]);
 
-  const seasons = (seasonsRaw ?? []) as Season[];
-  const seasonTeams = (seasonTeamsRaw ?? []) as unknown as SeasonTeamRow[];
+  if (!seasons) return <MatchRetry message="Could not load leagues." />;
+  let missingTeams = !seasonTeams;
 
   // Group teams by season.
   const teamsBySeason = new Map<string, Team[]>();
-  for (const st of seasonTeams) {
+  for (const st of seasonTeams ?? []) {
+    const team = Array.isArray(st.team) ? st.team[0] : st.team;
+    if (!team) {
+      missingTeams = true;
+      continue;
+    }
     const list = teamsBySeason.get(st.season_id) ?? [];
-    if (st.team) list.push(st.team);
+    list.push(team);
     teamsBySeason.set(st.season_id, list);
   }
 
   const seasonsWithTeams: SeasonWithTeams[] = seasons
     .map((s) => ({ ...s, teams: teamsBySeason.get(s.id) ?? [] }))
-    .filter((s) => s.teams.length > 0);
+    .filter((s) => missingTeams || s.teams.length > 0);
 
   // Group seasons by sport.
   const sportMap = new Map<string, SportGroup>();
@@ -70,14 +77,15 @@ export default async function LeaguesPage() {
         </span>
         <div>
           <h1 className="text-3xl font-black tracking-tight text-white">Leagues</h1>
-          <p className="text-sm text-zinc-500 mt-0.5">
+          {seasonTeams && !missingTeams && <p className="text-sm text-zinc-500 mt-0.5">
             {seasonsWithTeams.length} {seasonsWithTeams.length === 1 ? "league" : "leagues"} ·{" "}
             {seasonTeams.length} team enrollments
-          </p>
+          </p>}
         </div>
       </div>
 
-      {sportGroups.length === 0 ? (
+      {missingTeams && <MatchRetry message="Could not load all team registrations." />}
+      {sportGroups.length === 0 && !missingTeams ? (
         <div className="rounded-2xl border border-white/10 bg-zinc-900/70 py-20 text-center">
           <Trophy className="h-10 w-10 text-zinc-700 mx-auto mb-3" />
           <p className="font-semibold text-zinc-500">No leagues yet</p>
@@ -95,7 +103,7 @@ export default async function LeaguesPage() {
             {/* Seasons in this sport */}
             <div className="space-y-5">
               {group.seasons.map((season) => (
-                <SeasonCard key={season.id} season={season} />
+                <SeasonCard key={season.id} season={season} missingTeams={missingTeams} />
               ))}
             </div>
           </section>
@@ -105,7 +113,7 @@ export default async function LeaguesPage() {
   );
 }
 
-function SeasonCard({ season }: { season: SeasonWithTeams }) {
+function SeasonCard({ season, missingTeams }: { season: SeasonWithTeams; missingTeams: boolean }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-zinc-900/70 overflow-hidden">
       {/* Season header row */}
@@ -120,18 +128,18 @@ function SeasonCard({ season }: { season: SeasonWithTeams }) {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 shrink-0 ml-4">
+        {!missingTeams && <div className="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-500 shrink-0 ml-4">
           <Users className="h-3.5 w-3.5" />
           {season.teams.length} team{season.teams.length !== 1 ? "s" : ""}
-        </div>
+        </div>}
       </div>
 
       {/* Teams grid */}
-      <div className="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+      {season.teams.length > 0 && <div className="p-4 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
         {season.teams.map((team) => (
           <TeamCard key={team.id} team={team} />
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

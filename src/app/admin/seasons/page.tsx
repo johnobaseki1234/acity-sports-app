@@ -1,3 +1,5 @@
+import { readPages } from "@/lib/supabase/batch";
+import { MatchRetry } from "@/components/matches/MatchRetry";
 ﻿import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { Plus, CalendarRange } from "lucide-react";
@@ -8,11 +10,11 @@ import type { Season } from "@/lib/supabase/types";
 
 export default async function SeasonsPage() {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("seasons")
-    .select("*, sport:sports(*)")
-    .order("created_at", { ascending: false });
-  const seasons = (data ?? []) as Season[];
+  const seasons = await readPages<Season>((from, to) =>
+    supabase.from("seasons")
+      .select("*, sport:sports(*)")
+      .order("created_at", { ascending: false }).order("id").range(from, to)
+  ).catch(() => null);
 
   return (
     <div className="space-y-6">
@@ -21,7 +23,9 @@ export default async function SeasonsPage() {
         <Link href="/admin/seasons/new" className="btn-primary gap-2"><Plus className="h-4 w-4" /> New Season</Link>
       </div>
 
-      {seasons.length === 0 ? (
+      {!seasons ? (
+        <MatchRetry message="Could not load seasons and leagues." />
+      ) : seasons.length === 0 ? (
         <div className="bg-white/80 dark:bg-zinc-900/80 backdrop-blur-xl border border-zinc-200 dark:border-zinc-800 rounded-3xl py-14 text-center shadow-lg">
           <div className="mx-auto mb-3 grid place-items-center h-16 w-16 rounded-3xl bg-fenrix-volt/10 text-fenrix-volt">
             <CalendarRange className="h-8 w-8" strokeWidth={1.75} />
