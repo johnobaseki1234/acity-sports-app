@@ -32,6 +32,7 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] Admin team directory searches full names and abbreviations, filters by sport and league, and counts teams once across registrations. Verified all three live leagues have teams and matches.
 - [x] Photographer hub in Admin → Matches → Photographer hub. Latest match photo backs the live home cards and final recap. Tested upload retry, both home cards, and the recap PNG with and without a photo using demo data.
 - [x] Serve Fenrix recap images directly from public finished matches and replace obsolete fetch links on read without rewriting match history.
 - [x] Production a9b230e verified. Fenrix returned 200, the retired address returned 404 and all three homepage recap PNGs loaded. Match Center used the new share link.
