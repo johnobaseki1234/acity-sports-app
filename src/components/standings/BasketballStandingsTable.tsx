@@ -1,4 +1,5 @@
 import Link from "next/link";
+import styles from "@/components/standings/StandingsTable.module.css";
 import { RemoteImage } from "@/components/ui/RemoteImage";
 import type { Team } from "@/lib/supabase/types";
 import type { BasketballRow } from "@/lib/utils/basketballStandings";
@@ -62,23 +63,23 @@ export function BasketballStandingsTable({
   return (
     <div className="overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl">
       {leagueName && (
-        <div className="px-3 py-2 border-b border-white/10 bg-white/[0.03]">
+        <div className="sticky left-0 px-3 py-2 border-b border-white/10 bg-white/[0.03]">
           <span className="text-[10px] font-black uppercase tracking-widest text-fenrix-volt">
             {leagueName}
           </span>
         </div>
       )}
-      <table className="w-full min-w-[600px] text-sm">
-        <thead className="bg-white/[0.03] border-b border-white/10 text-[10px] uppercase tracking-[0.12em] text-zinc-500">
-          <tr>
-            <th className="pl-3 pr-1 py-2.5 text-left font-black w-8">#</th>
+      <table className={`${styles.table} w-full min-w-[500px] text-sm`}>
+        <thead className="text-[10px] uppercase tracking-[0.12em] text-zinc-500">
+          <tr className="border-b border-white/10">
+            <th className="pl-3 pr-1 py-2.5 text-left font-black">#</th>
             <th className="px-2 py-2.5 text-left font-black">Team</th>
-            <th className="px-2 py-2.5 text-center font-black w-10">W</th>
-            <th className="px-2 py-2.5 text-center font-black w-10">L</th>
-            <th className="px-2 py-2.5 text-center font-black w-16">WIN%</th>
-            <th className="px-2 py-2.5 text-center font-black w-12">GB</th>
-            <th className="px-2 py-2.5 text-center font-black w-20">PTS DIFF</th>
-            <th className="px-3 py-2.5 text-right font-black w-16">STRK</th>
+            <th className="px-2 py-2.5 text-center font-black whitespace-nowrap">W</th>
+            <th className="px-2 py-2.5 text-center font-black whitespace-nowrap">L</th>
+            <th className="px-2 py-2.5 text-center font-black whitespace-nowrap">WIN%</th>
+            <th className="px-2 py-2.5 text-center font-black whitespace-nowrap">GB</th>
+            <th className="px-2 py-2.5 text-center font-black whitespace-nowrap">PTS DIFF</th>
+            <th className="px-3 py-2.5 text-right font-black whitespace-nowrap">STRK</th>
           </tr>
         </thead>
         <tbody className="text-zinc-300">
@@ -89,9 +90,7 @@ export function BasketballStandingsTable({
             return (
               <tr
                 key={row.team_id}
-                className={`h-11 transition-colors hover:bg-white/[0.04] ${
-                  isLeader ? "bg-fenrix-volt/[0.06]" : ""
-                } ${isCutoff ? "border-b-2 border-fenrix-volt/30" : "border-b border-white/5"}`}
+                className={`h-11 transition-colors ${isCutoff ? "border-b-2 border-fenrix-volt/30" : "border-b border-white/5"}`}
               >
                 <td className="pl-3 pr-1 py-1.5">
                   <span

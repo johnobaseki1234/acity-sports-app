@@ -1,6 +1,7 @@
 import { leagueActivity, leagueResults } from "@/lib/standings/leagueResults";
 import type { Metadata } from "next";
 import Link from "next/link";
+import styles from "@/components/standings/StandingsTable.module.css";
 import { redirect } from "next/navigation";
 import { createPublicClient } from "@/lib/supabase/public";
 import { computeStandings, tiebreakersFor, describeTiebreakers } from "@/lib/utils/standings";
@@ -173,17 +174,17 @@ export default async function StandingsPage({
           />
         ) : (
           <div className="overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/70 backdrop-blur-xl">
-            <table className="w-full min-w-[620px] text-sm">
-              <thead className="bg-white/[0.03] border-b border-white/10 text-[10px] uppercase tracking-wider text-zinc-500">
-                <tr>
-                  <th className="pl-3 pr-1 py-2.5 text-left font-black w-8">#</th>
+            <table className={`${styles.table} w-full min-w-[540px] text-sm`}>
+              <thead className="text-[10px] uppercase tracking-wider text-zinc-500">
+                <tr className="border-b border-white/10">
+                  <th className="pl-3 pr-1 py-2.5 text-left font-black">#</th>
                   <th className="px-2 py-2.5 text-left font-black">Team</th>
                   <th className="px-1.5 py-2.5 text-center font-black">P</th>
                   <th className="px-1.5 py-2.5 text-center font-black">W</th>
                   <th className="px-1.5 py-2.5 text-center font-black">D</th>
                   <th className="px-1.5 py-2.5 text-center font-black">L</th>
-                  <th className="px-1.5 py-2.5 text-center font-black hidden sm:table-cell">F</th>
-                  <th className="px-1.5 py-2.5 text-center font-black hidden sm:table-cell">A</th>
+                  <th className="px-1.5 py-2.5 text-center font-black">F</th>
+                  <th className="px-1.5 py-2.5 text-center font-black">A</th>
                   <th className="px-1.5 py-2.5 text-center font-black">GD</th>
                   <th className="px-2 py-2.5 text-center font-black text-fenrix-volt">PTS</th>
                   <th className="px-3 py-2.5 text-right font-black">Form</th>
@@ -198,9 +199,7 @@ export default async function StandingsPage({
                   return (
                     <tr
                       key={row.team_id}
-                      className={`h-10 transition-colors hover:bg-white/[0.04] ${
-                        isLeader ? "bg-fenrix-volt/[0.06]" : ""
-                      } ${
+                      className={`h-10 transition-colors ${
                         isCutoff
                           ? "border-b-2 border-fenrix-volt/30"
                           : "border-b border-white/5"
@@ -228,8 +227,8 @@ export default async function StandingsPage({
                       <td className="px-1.5 py-1.5 text-center tabular-nums text-xs font-bold text-zinc-200">{row.won}</td>
                       <td className="px-1.5 py-1.5 text-center tabular-nums text-xs">{row.drawn}</td>
                       <td className="px-1.5 py-1.5 text-center tabular-nums text-xs">{row.lost}</td>
-                      <td className="px-1.5 py-1.5 text-center tabular-nums text-xs hidden sm:table-cell">{row.goals_for}</td>
-                      <td className="px-1.5 py-1.5 text-center tabular-nums text-xs hidden sm:table-cell">{row.goals_against}</td>
+                      <td className="px-1.5 py-1.5 text-center tabular-nums text-xs">{row.goals_for}</td>
+                      <td className="px-1.5 py-1.5 text-center tabular-nums text-xs">{row.goals_against}</td>
                       <td
                         className={`px-1.5 py-1.5 text-center tabular-nums text-xs font-black ${
                           row.goal_diff > 0

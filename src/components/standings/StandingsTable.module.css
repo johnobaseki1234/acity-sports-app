@@ -1,0 +1,46 @@
+.table {
+  --rank-width: 2.25rem;
+  --team-width: clamp(7.5rem, 34vw, 13rem);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+/* Paint the dividers on the cells so they travel with the pinned columns. */
+.table tr > * {
+  border-bottom: inherit;
+}
+
+.table thead tr {
+  background-color: color-mix(in srgb, white 3%, var(--fenrix-surface-solid));
+}
+
+.table tbody tr {
+  background-color: var(--fenrix-surface-solid);
+}
+
+.table tbody tr:first-child {
+  background-color: color-mix(in srgb, var(--fenrix-volt) 6%, var(--fenrix-surface-solid));
+}
+
+.table tbody tr:hover {
+  background-color: color-mix(in srgb, white 4%, var(--fenrix-surface-solid));
+}
+
+/* Keep rank and team opaque as the statistics slide underneath. */
+.table tr > :nth-child(-n+2) {
+  position: sticky;
+  z-index: 1;
+  background-color: inherit;
+}
+
+.table tr > :first-child {
+  left: 0;
+  width: var(--rank-width);
+}
+
+.table tr > :nth-child(2) {
+  left: var(--rank-width);
+  width: var(--team-width);
+  max-width: var(--team-width);
+  box-shadow: inset -1px 0 var(--fenrix-line-soft);
+}

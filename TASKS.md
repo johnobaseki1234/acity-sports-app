@@ -32,6 +32,7 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] Pin rank, badge and team name in football and basketball standings while all stats scroll horizontally. Verified the production build in local Chrome with touch swipes and widths from 320 to 1100 px.
 - [x] League Leaders loads complete pages, retains previous stats on failed refresh and offers retry for unavailable basketball averages. Production build, 24 tests and isolated mobile Chrome checks passed.
 - [x] Public Leagues and admin Seasons and Players retry incomplete reads and page through large lists. The public directory keeps season names available during a registration outage. Nine isolated Chrome checks passed.
 - [x] Admin team directory searches full names and abbreviations, filters by sport and league, and counts teams once across registrations. Verified all three live leagues have teams and matches.
