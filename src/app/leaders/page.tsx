@@ -19,7 +19,7 @@ import {
   type LineupStarter,
 } from "@/lib/stats/competitionStats";
 import { stageLabel, stageOrder, seasonCupStages } from "@/lib/competitions/labels";
-import { chunk, fetchInChunks, readPages } from "@/lib/supabase/batch";
+import { chunk, readPages } from "@/lib/supabase/batch";
 import type { CompetitionStage, Season } from "@/lib/supabase/types";
 
 type StatRow = Record<string, any>;
@@ -69,15 +69,20 @@ function LeagueLeadersContent() {
   const [statsData, setStatsData] = useState<StatRow[]>([]);
   const [photoMap, setPhotoMap] = useState<Record<string, string>>({});
   const [teamSlugMap, setTeamSlugMap] = useState<Record<string, string>>({});
-  const [gameCounts, setGameCounts] = useState<Record<string, number>>({});
+  const [gameCounts, setGameCounts] = useState<Record<string, number> | null>({});
   const [seasons, setSeasons] = useState<Season[]>([]);
   const [seasonTeams, setSeasonTeams] = useState<{ season_id: string; team_id: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   /** Bumped by realtime so the boards reload themselves after a match is
    *  scored — this page fetches on the client, so a route refresh alone
    *  would never reach it. */
   const [dataVersion, setDataVersion] = useState(0);
+  function retryBoard() {
+    setRefreshing(true);
+    setDataVersion(n => n + 1);
+  }
 
   useEffect(() => {
     const channel = supabase
@@ -95,81 +100,66 @@ function LeagueLeadersContent() {
   }, [supabase]);
 
   useEffect(() => {
-    /**
-     * Two phases, deliberately not one Promise.all.
-     *
-     * This page previously fetched `player_stats`, `player_game_counts`, every
-     * `season_teams` row, every player photo and every team — all unpaginated,
-     * all in the browser — and then threw most of it away client-side by
-     * filtering to `scopedTeamIds`. Past PostgREST's 1,000-row ceiling that
-     * truncates silently, so leaderboards start losing entries with no error.
-     *
-     * Phase 1 resolves which teams are actually in scope (the active,
-     * non-tournament seasons). Phase 2 fetches only rows belonging to those
-     * teams. The visible result is identical; the payload is bounded by the
-     * size of the live competitions rather than by all history.
-     */
     let cancelled = false;
     async function fetchAll() {
-      const [{ data: seasonRows, error: seasonError }, { data: seasonTeamRows, error: teamError }] = await Promise.all([
-        supabase.from("seasons").select("*, sport:sports(*)").eq("is_active", true).order("name"),
-        supabase.from("season_teams").select("season_id, team_id"),
+      const [seasonRows, registrations] = await Promise.all([
+        readPages<Season>((from, to) => supabase.from("seasons")
+          .select("*, sport:sports(*)").eq("is_active", true).order("name").order("id").range(from, to)),
+        readPages<{ season_id: string; team_id: string }>((from, to) => supabase.from("season_teams")
+          .select("season_id, team_id").order("id").range(from, to)),
       ]);
-
       if (cancelled) return;
-      if (seasonError || teamError) throw new Error("Could not load leagues");
-      // Standalone tournaments don't get a league filter chip here either.
-      const liveSeasons = ((seasonRows ?? []) as Season[]).filter(isSeasonLive).filter((s) => !s.is_tournament && !s.is_friendlies);
+      const liveSeasons = seasonRows.filter(s => isSeasonLive(s) && !s.is_tournament && !s.is_friendlies);
+      const liveIds = new Set(liveSeasons.map(s => s.id));
+      const teams = registrations.filter(row => liveIds.has(row.season_id));
+      const teamIds = [...new Set(teams.map(row => row.team_id))];
+
+      // Limit both URL length and rows per response. Photos and links are optional.
+      const stats: StatRow[] = [];
+      const photos: Record<string, string> = {};
+      const slugs: Record<string, string> = {};
+      for (const ids of chunk(teamIds)) {
+        const [players, portraits, clubs] = await Promise.all([
+          readPages<StatRow>((from, to) => supabase.from("player_stats")
+            .select("*").in("team_id", ids).order("player_id").range(from, to)),
+          readPages<{ id: string; photo_url: string }>((from, to) => supabase.from("players")
+            .select("id, photo_url").in("team_id", ids).not("photo_url", "is", null)
+            .order("id").range(from, to)).catch(() => []),
+          supabase.from("teams").select("id, slug").in("id", ids),
+        ]);
+        if (cancelled) return;
+        stats.push(...players);
+        for (const player of portraits) photos[player.id] = player.photo_url;
+        for (const club of clubs.data ?? []) slugs[club.id] = club.slug;
+      }
+
+      const basketballIds = stats.filter(row => row.sport_slug === "basketball").map(row => row.player_id as string);
+      const counts: Record<string, number> = {};
+      let countsFailed = false;
+      for (const ids of chunk([...new Set(basketballIds)])) {
+        const { data, error } = await supabase.from("player_game_counts")
+          .select("player_id, games_played").in("player_id", ids);
+        if (cancelled) return;
+        if (error || !data) {
+          countsFailed = true;
+          break;
+        }
+        for (const row of data) counts[row.player_id] = row.games_played;
+      }
+
+      // Publish one complete refresh so a failure cannot mix two different snapshots.
       setSeasons(liveSeasons);
-      setSeasonTeams(seasonTeamRows ?? []);
-
-      const liveSeasonIds = new Set(liveSeasons.map((s) => s.id));
-      const inScopeTeamIds = [
-        ...new Set((seasonTeamRows ?? []).filter((st) => liveSeasonIds.has(st.season_id)).map((st) => st.team_id)),
-      ];
-
-      if (inScopeTeamIds.length === 0) {
-        setStatsData([]);
-        setLoading(false);
-        return;
-      }
-
-      const [{ data: stats, error: statsError }, { data: photoRows }, { data: teamRows }] = await Promise.all([
-        supabase.from("player_stats").select("*").in("team_id", inScopeTeamIds),
-        supabase
-          .from("players")
-          .select("id, photo_url")
-          .in("team_id", inScopeTeamIds)
-          .not("photo_url", "is", null),
-        supabase.from("teams").select("id, slug").in("id", inScopeTeamIds),
-      ]);
-
-      if (cancelled) return;
-      if (statsError) throw new Error("Could not load statistics");
-      if (stats) setStatsData(stats);
-      if (photoRows) {
-        setPhotoMap(Object.fromEntries(photoRows.filter((p) => p.photo_url).map((p) => [p.id, p.photo_url as string])));
-      }
-      if (teamRows) {
-        setTeamSlugMap(Object.fromEntries(teamRows.map((t) => [t.id, t.slug as string])));
-      }
-
-      // Game counts only for the players whose boards can actually render.
-      // Chunked: a whole league's roster in one `.in()` builds a multi-kilobyte
-      // URL that proxies will reject.
-      const playerIds = (stats ?? []).map((s) => s.player_id as string);
-      const counts = await fetchInChunks<{ player_id: string; games_played: number }>(
-        playerIds,
-        (batch) =>
-          supabase.from("player_game_counts").select("player_id, games_played").in("player_id", batch)
-      );
-      if (cancelled) return;
-      setGameCounts(Object.fromEntries(counts.map((c) => [c.player_id, c.games_played])));
-
+      setSeasonTeams(teams);
+      setStatsData(stats);
+      setPhotoMap(photos);
+      setTeamSlugMap(slugs);
+      setGameCounts(countsFailed ? null : counts);
       setLoading(false);
     }
     fetchAll().then(() => { if (!cancelled) setLoadFailed(false); }).catch(() => {
       if (!cancelled) { setLoadFailed(true); setLoading(false); }
+    }).finally(() => {
+      if (!cancelled) setRefreshing(false);
     });
     return () => { cancelled = true; };
   }, [supabase, dataVersion]);
@@ -290,7 +280,7 @@ function LeagueLeadersContent() {
     () =>
       basketballLeaders
         .map((p) => {
-          const games = gameCounts[p.player_id] ?? 0;
+          const games = gameCounts?.[p.player_id] ?? 0;
           const totalPoints = (p.two_pointers_made ?? 0) * 2 + (p.three_pointers_made ?? 0) * 3 + (p.free_throws_made ?? 0);
           const fgMade = (p.two_pointers_made ?? 0) + (p.three_pointers_made ?? 0);
           const fgAttempted = (p.two_pointers_attempted ?? 0) + (p.three_pointers_attempted ?? 0);
@@ -333,14 +323,13 @@ function LeagueLeadersContent() {
       .slice(0, limit);
 
   if (loading || !ready) return <LoadingScreen />;
-  if (loadFailed) return (
+  if (loadFailed && !activeSeason) return (
     <section className="py-16 text-center">
       <h1 className="text-xl font-black">Stats unavailable</h1>
       <p className="my-4 text-sm text-zinc-400">Check your connection and reload the league stats.</p>
-      <button className="fx-btn fx-btn-md fx-btn-volt" onClick={() => {
-        setLoading(true);
-        setDataVersion(n => n + 1);
-      }}>Try again</button>
+      <button className="fx-btn fx-btn-md fx-btn-volt" disabled={refreshing} onClick={retryBoard}>
+        {refreshing ? "Checking…" : "Try again"}
+      </button>
     </section>
   );
 
@@ -368,6 +357,16 @@ function LeagueLeadersContent() {
           <p className="text-zinc-500 text-sm text-center py-16">No leagues configured yet.</p>
         ) : (
           <>
+            {(loadFailed || (showBasketball && gameCounts === null && basketballLeaders.length > 0)) && (
+              <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-zinc-900/70 p-4">
+                <span className="text-sm text-zinc-300">
+                  {loadFailed ? "Showing the last available stats. Rankings may be out of date." : "Per-game averages are temporarily unavailable."}
+                </span>
+                <button className="fx-btn fx-btn-md fx-btn-volt" disabled={refreshing} onClick={retryBoard}>
+                  {refreshing ? "Checking…" : "Try again"}
+                </button>
+              </div>
+            )}
             {showBasketball && basketballAverages.length > 0 && (
               <PerGameSection
                 label={`${leagueLabel} · Per Game Averages`}

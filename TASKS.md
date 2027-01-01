@@ -32,6 +32,7 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] League Leaders loads complete pages, retains previous stats on failed refresh and offers retry for unavailable basketball averages. Production build, 24 tests and isolated mobile Chrome checks passed.
 - [x] Public Leagues and admin Seasons and Players retry incomplete reads and page through large lists. The public directory keeps season names available during a registration outage. Nine isolated Chrome checks passed.
 - [x] Admin team directory searches full names and abbreviations, filters by sport and league, and counts teams once across registrations. Verified all three live leagues have teams and matches.
 - [x] Photographer hub in Admin → Matches → Photographer hub. Latest match photo backs the live home cards and final recap. Tested upload retry, both home cards, and the recap PNG with and without a photo using demo data.
