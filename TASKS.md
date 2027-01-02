@@ -32,6 +32,7 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] Use submitted coach starters or scorer picks for both sports in Match Center. Show whole basketball minutes and restrict shot selection to the court. Local production build, Chrome checks and 28 tests passed.
 - [x] Track basketball playing time across substitutions, clock stops and periods. Use floor time for appearances, DNP and averages in timed games. Keep legacy counts for untracked games. Tested 48 checks and a local Chrome scorer rehearsal with simulated saves and finish.
 - [x] Pin rank, badge and team name in football and basketball standings while all stats scroll horizontally. Verified the production build in local Chrome with touch swipes and widths from 320 to 1100 px.
 - [x] League Leaders loads complete pages, retains previous stats on failed refresh and offers retry for unavailable basketball averages. Production build, 24 tests and isolated mobile Chrome checks passed.

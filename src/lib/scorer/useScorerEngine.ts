@@ -1,3 +1,5 @@
+import { useStartingLineups } from "./useStartingLineups";
+import { openingLineups } from "@/lib/match/openingLineups";
 import { clockPatch, periodLimit, playingTime } from "@/lib/basketball/playingTime";
 import { expectedResult } from "./finish";
 import { correctOwnGoals } from "@/lib/match/headerStats";
@@ -203,9 +205,6 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     return supabase.from("match_events").update({ player_id: playerId }).eq("id", id);
   }
 
-  // Submitted goalkeeper per team (teamId -> playerId), for auto-attributing saves
-  // and marking clean sheets. Populated from the submitted match lineup.
-  const [gkByTeam, setGkByTeam] = useState<Record<string, string>>({});
   // Transient tap-feedback token — briefly flashes the pressed control so a
   // scorer sees the press land (guards against frantic double-taps).
   const [flashKey, setFlashKey] = useState<string | null>(null);
@@ -374,15 +373,19 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   /** Fallback keeper picker, used when the defending side named no GK. */
   const [pendingSave, setPendingSave] = useState<{ side: "home" | "away"; pairId: string } | null>(null);
 
-  // Editable before tipoff. Once live, replay the opening five and swaps.
-  const [startingFive, setStartingFive] = useState<{ home: string[]; away: string[] }>({ home: [], away: [] });
-  // Declared early — captaincyFor() (below) reads this on every render, so it
-  // must exist before that block runs, not just before it's defined.
   const isBasketball = sport.slug === "basketball";
+  const selection = useStartingLineups(supabase, match, isBasketball, homePlayers, awayPlayers);
+  const { starters, coachSides, eligibleStarter, ready: openingReady } = selection;
+  const footballRows = useMemo(() => isBasketball ? [] : openingLineups(match, sport.slug,
+    selection.submitted, events, [...homePlayers, ...awayPlayers]),
+    [isBasketball, match, sport.slug, selection.submitted, events, homePlayers, awayPlayers]);
+  const gkByTeam: Record<string, string> = {};
+  for (const row of footballRows) {
+    if ((row.slot_id || row.position_in_formation)?.toLowerCase() === "gk") gkByTeam[row.team_id] = row.player_id;
+  }
   const rotation = useMemo(() => isBasketball ? playingTime(match, events, Date.now()) : null,
     [isBasketball, match, events]);
-  const onCourt = rotation?.court ?? startingFive;
-  const openingReady = onCourt.home.length === 5 && onCourt.away.length === 5;
+  const onCourt = rotation?.court ?? starters;
   const clockAtTap = () => isBasketball ? playingTime(match, events, Date.now())?.clock : undefined;
   // Lets the scorer wave off the captaincy prompt mid-play; it re-arms when a
   // different side needs one, so it can't be permanently lost.
@@ -447,21 +450,30 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   function captaincyFor(side: "home" | "away") {
     const roster = side === "home" ? homePlayers : awayPlayers;
     const teamId = side === "home" ? match.home_team_id : match.away_team_id;
-    // Basketball tracks an explicit on-court five; football derives it.
+    const field = new Set(footballRows.filter(r => r.team_id === teamId).map(r => r.player_id));
+    const hasLineup = field.size > 0;
+    for (const e of chronologicalEvents) {
+      if (e.voided_at || e.team_id !== teamId || e.event_type !== "substitution" || !e.player_id) continue;
+      const out = e.details?.player_out_id;
+      if (typeof out === "string" && field.delete(out)) {
+        field.add(e.player_id);
+        if (out === gkByTeam[teamId]) gkByTeam[teamId] = e.player_id;
+      }
+    }
     const onFieldIds =
       isBasketball && onCourt[side].length > 0
         ? onCourt[side].filter((id) => !ejectedIds.has(id))
         : roster
-            .filter((p) => !offFieldIds.has(p.id) && !ejectedIds.has(p.id) && !sentOffIds.has(p.id))
+            .filter((p) => (!hasLineup || field.has(p.id)) && !offFieldIds.has(p.id) && !ejectedIds.has(p.id) && !sentOffIds.has(p.id))
             .map((p) => p.id);
     return {
       teamId,
-      onFieldIds,
+      onFieldIds, hasLineup,
       state: resolveMatchCaptain({
         squad: roster,
         // Without a submitted lineup every rostered player is treated as
         // available, so the squad captain still holds the armband by default.
-        starterIds: roster.map((p) => p.id),
+        starterIds: hasLineup ? footballRows.filter(r => r.team_id === teamId).map(r => r.player_id) : roster.map(p => p.id),
         events: chronologicalEvents,
         teamId,
         onFieldIds,
@@ -537,29 +549,6 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       });
   }, [match.id, supabase]);
 
-  // Resolve each side's goalkeeper from the submitted lineup so "+ Save" can
-  // auto-attribute without a picker. Football only. Falls back to the picker
-  // when no GK was set (handled by the Shot funnel's keeper fallback).
-  useEffect(() => {
-    if (sport.slug !== "football") return;
-    supabase
-      .from("match_lineups")
-      .select("team_id, player_id, slot_id, position_in_formation, submitted_at")
-      .eq("match_id", match.id)
-      .not("submitted_at", "is", null)
-      .then(({ data }) => {
-        if (!data) return;
-        const map: Record<string, string> = {};
-        for (const row of data as { team_id: string; player_id: string; slot_id: string | null; position_in_formation: string | null }[]) {
-          const isGk =
-            (row.slot_id ?? "").toLowerCase() === "gk" ||
-            (row.position_in_formation ?? "").toLowerCase() === "gk";
-          if (isGk && row.team_id && row.player_id) map[row.team_id] = row.player_id;
-        }
-        setGkByTeam(map);
-      });
-  }, [match.id, sport.slug, supabase]);
-
   useEffect(() => {
     const channel = supabase
       .channel(`scorer-${match.id}`)
@@ -628,9 +617,9 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       team_id: match.home_team_id,
       period, details,
     });
-    if (isBasketball) {
+    if (isBasketball || eventType === "half_start") {
       if (error || !data) {
-        raiseSyncAlert("Quarter marker not confirmed. Refresh and check minutes before continuing.");
+        raiseSyncAlert("Period start or end not confirmed. Refresh and check the match before continuing.");
         return;
       }
       setEvents(prev => [data as MatchEvent, ...prev.filter(e => e.id !== data.id)]);
@@ -682,9 +671,14 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   }
 
   async function startMatch() {
-    if (isBasketball && !openingReady) return;
-    const tip = Date.now();
+    if (!openingReady || saving) return;
     setSaving(true);
+    if (!await selection.verify()) {
+      raiseSyncAlert("Lineups changed or could not be verified. Check both teams before starting.");
+      setSaving(false);
+      return;
+    }
+    const tip = Date.now();
     const ok = await commitControl({
       status: "live",
       current_period: 1,
@@ -697,7 +691,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     if (!ok) { setSaving(false); return; }
     await logSystemEvent(getPeriodStartEventType(), 1, isBasketball ? {
       home_five: onCourt.home, away_five: onCourt.away, tip_ms: tip, limit_ms: periodLimit(sport, 1),
-    } : undefined);
+    } : { home_eight: starters.home, away_eight: starters.away });
     notifyMatchStarted(notifyTarget);
     setSaving(false);
   }
@@ -967,7 +961,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   async function commitSub(side: "home" | "away", nextFive: string[]) {
     if (nextFive.length !== 5 || nextFive.some(id => ejectedIds.has(id))) return;
     if (match.status === "scheduled") {
-      setStartingFive(o => ({ ...o, [side]: nextFive }));
+      selection.setPicks(o => ({ ...o, [side]: nextFive }));
       setSubSide(null);
       return;
     }
@@ -975,7 +969,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     const prev = onCourt[side];
     const cameOff = prev.filter((id) => !nextFive.includes(id));
     const cameOn = nextFive.filter((id) => !prev.includes(id));
-    if (!rotation) setStartingFive((o) => ({ ...o, [side]: nextFive }));
+    if (!rotation) selection.setPicks((o) => ({ ...o, [side]: nextFive }));
     setSubSide(null);
     const et = sportEventTypes.find((e) => e.type === "substitution") ?? { type: "substitution", affects_score: false };
     const teamId = side === "home" ? match.home_team_id : match.away_team_id;
@@ -1009,6 +1003,15 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     // A shootout kick never moves the match score — the DB trigger excludes
     // period >= 5 for football, so bumping it optimistically here would show a
     // wrong scoreline until realtime corrected it back a moment later.
+    if (isBasketball && ["points_2", "points_3", "free_throw_made"].includes(eventType.type)) {
+      const court = teamId === match.home_team_id ? onCourt.home : onCourt.away;
+      if (!player || !court.includes(player.id) || ejectedIds.has(player.id) ||
+          (assistPlayer && (!court.includes(assistPlayer.id) || assistPlayer.id === player.id || ejectedIds.has(assistPlayer.id)))) {
+        raiseSyncAlert("The lineup changed. Select the shot again.");
+        setSaving(false);
+        return;
+      }
+    }
     const isShootoutKick = sport.slug === "football" && period >= FOOTBALL_SHOOTOUT_PERIOD;
     const affectsScore = Boolean(eventType.affects_score && eventType.score_value) && !isShootoutKick;
     const isHome = teamId === match.home_team_id;
@@ -1117,7 +1120,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     setSaving(true);
 
     if (!isOnline) {
-      const newest = reconcileMatchEvents(events, "desc").find((e) => !e.voided_at && !(isBasketball && e.event_type.startsWith("quarter_")));
+      const newest = reconcileMatchEvents(events, "desc").find((e) => !e.voided_at && !["quarter_start","quarter_end","half_start","half_end","match_end"].includes(e.event_type));
       if (!newest) {
         raiseSyncAlert("Nothing to undo yet.");
         setSaving(false);
@@ -1148,7 +1151,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       .select("id")
       .eq("match_id", match.id)
       .is("voided_at", null);
-    if (isBasketball) undoQuery = undoQuery.not("event_type", "in", "(quarter_start,quarter_end,match_end)");
+    undoQuery = undoQuery.not("event_type", "in", "(quarter_start,quarter_end,half_start,half_end,match_end)");
     const { data: latest, error: findErr } = await undoQuery
       .order("created_at", { ascending: false })
       .limit(1)
@@ -1389,42 +1392,6 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     }
   }
 
-  // Seed each team's on-court 5 once — from the submitted lineup if present,
-  // else the first five by jersey. Only for basketball.
-  useEffect(() => {
-    if (!isBasketball) return;
-    let cancelled = false;
-    (async () => {
-      const { data } = await supabase
-        .from("match_lineups")
-        .select("team_id, player_id, submitted_at")
-        .eq("is_starter", true)
-        .eq("match_id", match.id)
-        .not("submitted_at", "is", null);
-      if (cancelled) return;
-      const byTeam: Record<string, string[]> = {};
-      for (const row of (data ?? []) as { team_id: string; player_id: string }[]) {
-        (byTeam[row.team_id] ??= []).push(row.player_id);
-      }
-      setStartingFive((prev) => {
-        const next = { ...prev };
-        for (const side of ["home", "away"] as const) {
-          if (next[side].length > 0) continue;
-          const teamId = side === "home" ? match.home_team_id : match.away_team_id;
-          const roster = (side === "home" ? homePlayers : awayPlayers).filter(p => p.is_active !== false);
-          const submitted = (byTeam[teamId] ?? []).filter((id) => roster.some((p) => p.id === id));
-          const seed =
-            submitted.length >= 5
-              ? submitted.slice(0, 5)
-              : [...submitted, ...roster.filter((p) => !submitted.includes(p.id)).map((p) => p.id)].slice(0, 5);
-          next[side] = seed;
-        }
-        return next;
-      });
-    })();
-    return () => { cancelled = true; };
-  }, [isBasketball, match.id, match.home_team_id, match.away_team_id, homePlayers, awayPlayers, supabase]);
-
   // Ejection watch: when a player crosses 2 technical fouls, flash the warning
   // and force them off the court. Derived-set diff so it fires once per player.
   useEffect(() => {
@@ -1438,13 +1405,15 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       `PLAYER EJECTED — 2 TECHNICAL FOULS${first ? `: #${first.jersey_number ?? "?"} ${first.name}` : ""}`
     );
     haptic([60, 40, 60, 40, 60]);
-    setStartingFive((o) => ({
-      home: o.home.filter((id) => !ejectedIds.has(id)),
-      away: o.away.filter((id) => !ejectedIds.has(id)),
-    }));
+    if (!rotation) {
+      selection.setPicks(o => ({
+        home: o.home.filter(id => !ejectedIds.has(id)),
+        away: o.away.filter(id => !ejectedIds.has(id)),
+      }));
+    }
     if (ejectionTimer.current) clearTimeout(ejectionTimer.current);
     ejectionTimer.current = setTimeout(() => setEjectionAlert(null), 6000);
-  }, [ejectedIds, isBasketball, homePlayers, awayPlayers]);
+  }, [ejectedIds, isBasketball, homePlayers, awayPlayers, rotation, selection.setPicks]);
 
   // ── Desktop hotkeys (basketball only) ────────────────────────────────
   // kbRef always holds the latest closure; a single listener (mounted once)
@@ -1539,7 +1508,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     // Basketball-specific
     onCourt, personalFouls, ejectedIds, flashKey, subSide, setSubSide,
     shotFunnel, setShotFunnel, zoneAwaiting, setZoneAwaiting, resolveZone, resolveShotOutcome, startShot, startMetric,
-    adjustTimeout, commitSub, toggleClock, openingReady,
+    adjustTimeout, commitSub, toggleClock, openingReady, selection, coachSides, eligibleStarter,
     // Ledger edit actions
     voidEvent, restoreEvent, reattributeEvent,
     // Captaincy + substitution eligibility

@@ -1,6 +1,5 @@
 ﻿"use client";
 
-import { formatTime } from "@/lib/basketball/playingTime";
 import { usePlayingTime } from "@/lib/basketball/usePlayingTime";
 import { useMemo, type CSSProperties } from "react";
 import Link from "next/link";
@@ -304,7 +303,7 @@ function NcaaTeamGrid({
                     <PlayerNameCell player={player} matchId={matchId} />
                   </td>
                   <td className="text-right px-1.5 tabular-nums text-zinc-300">
-                    {!totals ? "—" : finished && !ms ? "DNP" : formatTime(ms)}
+                    {!totals ? "—" : finished && !ms ? "DNP" : Math.floor(ms / 60000)}
                   </td>
                   <td className={`text-right px-1.5 py-1.5 tabular-nums font-black sm:py-2 ${stats.score > 0 ? "text-fenrix-volt" : "text-zinc-300"}`}>
                     {stats.score}

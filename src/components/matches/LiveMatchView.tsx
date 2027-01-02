@@ -17,6 +17,7 @@ import { BasketballMatchSummary } from "@/components/matches/BasketballMatchSumm
 import { FootballMatchSummary } from "@/components/matches/FootballMatchSummary";
 import { MatchHeader } from "@/components/matches/MatchHeader";
 import type { MatchTab, TeamRecord } from "@/components/matches/MatchHeader";
+import { openingLineups } from "@/lib/match/openingLineups";
 import { MatchLineups } from "@/components/matches/MatchLineups";
 import { MatchPhotoGallery } from "@/components/matches/MatchPhotoGallery";
 import { RecapShareButton } from "@/components/matches/RecapShareButton";
@@ -58,7 +59,9 @@ export function LiveMatchView({ match: initialMatch, initialEvents, sport, roste
   const eventsUnavailable = missing.includes("events");
   const match = useMemo(() => sport.slug === "football" && !eventsUnavailable ? correctOwnGoals(storedMatch, events) : storedMatch,
     [storedMatch, events, sport.slug, eventsUnavailable]);
-  const [lineups, setLineups] = useState<MatchLineup[]>(initialLineups);
+  const [submitted, setLineups] = useState<MatchLineup[]>(initialLineups);
+  const lineups = useMemo(() => openingLineups(match, sport.slug, submitted, events, roster),
+    [match, sport.slug, submitted, events, roster]);
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null);
 
   // Kept current every render (not just at subscribe-time) so the realtime

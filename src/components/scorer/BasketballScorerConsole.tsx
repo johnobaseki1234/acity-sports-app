@@ -1,5 +1,6 @@
 "use client";
 
+import { courtPlayers } from "@/lib/match/openingLineups";
 import { usePlayingTime } from "@/lib/basketball/usePlayingTime";
 import { formatTime } from "@/lib/basketball/playingTime";
 import { useState } from "react";
@@ -232,13 +233,14 @@ export function BasketballScorerConsole(props: ScorerProps) {
 
         {e.showControls && e.match.status === "scheduled" && (
           <div className="mt-4 space-y-2">
+            {e.selection?.failed && <p role="alert">Could not load lineups. Refresh to retry.</p>}
             <p className="fx-meta">{e.openingReady ? "Check starting fives before tipoff" : "Select five active players per team to start"}</p>
             {(["home", "away"] as const).map(side => {
               const roster = side === "home" ? e.homePlayers : e.awayPlayers;
               return (
-                <button key={side} onClick={() => e.setSubSide(side)} disabled={e.saving}
+                <button key={side} onClick={() => e.setSubSide(side)} disabled={e.saving || e.coachSides?.[side]}
                   className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/5 p-3 text-xs font-bold">
-                  <span>{(side === "home" ? e.match.home_team : e.match.away_team)?.short_name} · Edit five</span>
+                  <span>{(side === "home" ? e.match.home_team : e.match.away_team)?.short_name} · {e.coachSides?.[side] ? "Coach lineup" : "Edit five"}</span>
                   <span className="text-fenrix-volt">{e.onCourt[side].map(id =>
                     "#" + (roster.find(p => p.id === id)?.jersey_number ?? "?")).join("  ") || "Select starters"}</span>
                 </button>
@@ -440,12 +442,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
           players={(() => {
             const roster = e.pending!.side === "home" ? e.homePlayers : e.awayPlayers;
             const oc = e.onCourt[e.pending!.side];
-            if (oc.length > 0) {
-              return sortBasketballPlayers(
-                roster.filter((p) => oc.includes(p.id) && !e.ejectedIds.has(p.id))
-              );
-            }
-            return roster;
+            return courtPlayers(roster, oc, e.ejectedIds);
           })()}
           teamName={e.pending!.side === "home" ? (e.match.home_team?.name ?? "") : (e.match.away_team?.name ?? "")}
           eventLabel={e.pending!.eventType.label}
@@ -479,9 +476,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
           players={(() => {
             const roster = e.pendingAssist!.side === "home" ? e.homePlayers : e.awayPlayers;
             const oc = e.onCourt[e.pendingAssist!.side];
-            return oc.length > 0
-              ? sortBasketballPlayers(roster.filter((p) => oc.includes(p.id) && !e.ejectedIds.has(p.id)))
-              : roster;
+            return courtPlayers(roster, oc, e.ejectedIds);
           })()}
           scorerId={e.pendingAssist.scorer.id}
           onSelect={(assistPlayer) => {
@@ -587,7 +582,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
       {e.subSide && (
         <SubstitutionSheet
           teamName={e.subSide === "home" ? (e.match.home_team?.name ?? "Home") : (e.match.away_team?.name ?? "Away")}
-          roster={(e.subSide === "home" ? e.homePlayers : e.awayPlayers).filter((p) => p.is_active !== false)}
+          roster={(e.subSide === "home" ? e.homePlayers : e.awayPlayers).filter((p) => e.eligibleStarter(p))}
           onCourtIds={e.onCourt[e.subSide]}
           totals={time?.totals}
           personalFouls={e.personalFouls}
@@ -688,7 +683,7 @@ function BasketballHud({
   // On-court rail reads PG → SG → SF → PF → C, the order a coach calls a
   // lineup, so a scorer finds the same player in the same place every time.
   const onCourt = sortBasketballPlayers(
-    onCourtIds.map((id) => roster.find((p) => p.id === id)).filter(Boolean) as Player[]
+    roster.filter(p => onCourtIds.includes(p.id) && !ejectedIds.has(p.id))
   );
   const ejected = roster.filter((p) => ejectedIds.has(p.id));
   const emptyCount = Math.max(0, 5 - onCourt.length);
@@ -701,7 +696,7 @@ function BasketballHud({
 
   const shotBtn = (kind: "2" | "3", label: string) => (
     <button
-      disabled={saving}
+      disabled={saving || !onCourt.length}
       onClick={() => onShot(kind, side)}
       className={`fx-btn h-full min-h-[7rem] w-full rounded-2xl border text-2xl font-black tracking-tight ${
         flashKey === `shot-${side}-${kind}` ? FLASH : SHOT
@@ -725,7 +720,7 @@ function BasketballHud({
         {/* Center — Free Throw + 2×3 metrics */}
         <div className="space-y-2">
           <button
-            disabled={saving}
+            disabled={saving || !onCourt.length}
             onClick={() => onShot("ft", side)}
             className={`fx-btn h-14 w-full rounded-2xl border text-sm font-black tracking-tight ${
               flashKey === `shot-${side}-ft` ? FLASH : SHOT

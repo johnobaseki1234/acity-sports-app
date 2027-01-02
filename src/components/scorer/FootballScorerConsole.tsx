@@ -1,5 +1,6 @@
 "use client";
 
+import { FOOTBALL_FORMATION } from "@/lib/tournament/formations";
 import { useState } from "react";
 import { ChevronLeft, Play, Pause, Square, Undo2, X, AlertTriangle, WifiOff, Wifi, Crosshair, Hand, Check } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
@@ -181,11 +182,48 @@ export function FootballScorerConsole(props: ScorerProps) {
           </div>
         </div>
 
+        {e.showControls && e.match.status === "scheduled" && (
+          <div className="mt-4 space-y-2 text-left">
+            <p className="fx-meta">Starting eights · published at kickoff</p>
+            {(["home", "away"] as const).map(side => {
+              const ids = e.selection.starters[side];
+              const roster = (side === "home" ? e.homePlayers : e.awayPlayers).filter(e.eligibleStarter);
+              const team = side === "home" ? e.match.home_team : e.match.away_team;
+              return (
+                <details key={side} className="rounded-xl border border-white/10 bg-white/5 p-3">
+                  <summary className="cursor-pointer text-sm font-bold">
+                    {team?.name} · {e.coachSides[side] ? "Coach lineup" : "Select starters"} ({ids.filter(Boolean).length}/8)
+                  </summary>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {FOOTBALL_FORMATION.map((slot,i) => (
+                      <label key={slot.id} className="flex items-center gap-2 text-xs font-bold text-fenrix-volt">
+                        <span className="w-7">{slot.label}</span>
+                        <select className="min-w-0 flex-1 rounded-lg bg-zinc-900 p-3 text-white"
+                          disabled={e.saving || e.coachSides[side]}
+                          value={ids[i] ?? ""} onChange={event => {
+                            const next = [...ids];
+                            next[i] = event.target.value;
+                            e.selection.setPicks(old => ({ ...old, [side]: next }));
+                          }}>
+                          <option value="">Select player</option>
+                          {roster.map(p => <option key={p.id} value={p.id} disabled={p.id !== ids[i] && ids.includes(p.id)}>
+                            #{p.jersey_number} {p.name}
+                          </option>)}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                </details>
+              );
+            })}
+            {e.selection.failed && <p role="alert">Could not load lineups. Refresh to retry.</p>}
+          </div>
+        )}
         {/* Game controls — official / full only */}
         {e.showControls && (
         <div className="flex justify-center gap-3 mt-4">
           {e.match.status === "scheduled" && (
-            <button onClick={e.startMatch} disabled={e.saving} className="fx-btn fx-btn-lg fx-btn-volt">
+            <button onClick={e.startMatch} disabled={e.saving || !e.openingReady} className="fx-btn fx-btn-lg fx-btn-volt">
               <Play className="h-4 w-4" /> Start Match
             </button>
           )}
@@ -517,7 +555,7 @@ export function FootballScorerConsole(props: ScorerProps) {
 
           {/* Event log */}
           <Section label="Event Log">
-            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={e.setEditingEvent} />
+            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={event => { if (!event.event_type.startsWith("half_")) e.setEditingEvent(event); }} />
           </Section>
 
           {/* Chaos engineering panel — development builds only */}
@@ -529,7 +567,7 @@ export function FootballScorerConsole(props: ScorerProps) {
       {e.match.status === "halftime" && (
         <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
           <Section label={`${e.periodLabel()} Events`}>
-            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={e.setEditingEvent} />
+            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={event => { if (!event.event_type.startsWith("half_")) e.setEditingEvent(event); }} />
           </Section>
         </div>
       )}
@@ -542,7 +580,9 @@ export function FootballScorerConsole(props: ScorerProps) {
             // Football substitutions are one-way: someone already withdrawn or
             // sent off can never be the player coming ON.
             if (e.pending!.eventType.type === "substitution") {
-              return roster.filter((p) => !e.offFieldIds.has(p.id) && !e.sentOffIds.has(p.id));
+              const field = e.pending!.side === "home" ? e.homeCaptaincy : e.awayCaptaincy;
+              return roster.filter(p => (!field.hasLineup || !field.onFieldIds.includes(p.id)) &&
+                !e.offFieldIds.has(p.id) && !e.sentOffIds.has(p.id) && e.eligibleStarter(p));
             }
             return roster;
           })()}
@@ -638,6 +678,7 @@ export function FootballScorerConsole(props: ScorerProps) {
         <PlayerPicker
           players={(e.pendingSubOut.side === "home" ? e.homePlayers : e.awayPlayers).filter(
             (p) =>
+              (e.pendingSubOut!.side === "home" ? e.homeCaptaincy : e.awayCaptaincy).onFieldIds.includes(p.id) &&
               p.id !== e.pendingSubOut!.playerIn.id &&
               // Can't withdraw someone who is already off the pitch.
               !e.offFieldIds.has(p.id) && !e.sentOffIds.has(p.id)
