@@ -8,16 +8,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
  */
 export async function fetchSuspendedPlayerIds(
   supabase: SupabaseClient,
-  seasonId: string | null | undefined
+  seasonId: string | null | undefined,
+  options?: { requireConfirmation?: boolean }
 ): Promise<Set<string>> {
   if (!seasonId) return new Set();
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("player_suspensions")
     .select("player_id")
     .eq("season_id", seasonId)
     .is("cleared_at", null);
 
+  if (options?.requireConfirmation && (error || !data)) throw new Error("Suspensions unavailable");
   if (!data) return new Set();
   return new Set((data as { player_id: string }[]).map((r) => r.player_id));
 }

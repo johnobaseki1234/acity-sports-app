@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Match, MatchLineup, Player } from "@/lib/supabase/types";
 import { FOOTBALL_FORMATION, FOOTBALL_SIZE } from "@/lib/tournament/formations";
@@ -13,16 +13,17 @@ export function useStartingLineups(db: SupabaseClient, match: Match, basketball:
   const [suspended, setSuspended] = useState(new Set<string>());
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const latest = useRef(0);
   const size = basketball ? 5 : FOOTBALL_SIZE;
   const load = useCallback(async () => {
     const [result, bans] = await Promise.all([
       db.from("match_lineups").select("*").eq("match_id", match.id)
         .eq("is_starter", true).not("submitted_at", "is", null).order("player_id"),
-      fetchSuspendedPlayerIds(db, match.season_id),
+      fetchSuspendedPlayerIds(db, match.season_id, { requireConfirmation: match.status === "scheduled" }),
     ]);
     if (result.error || !result.data) throw new Error("Lineups unavailable");
     return { rows: result.data as MatchLineup[], bans };
-  }, [db, match.id, match.season_id]);
+  }, [db, match.id, match.season_id, match.status]);
 
   const apply = useCallback(({ rows, bans }: Awaited<ReturnType<typeof load>>) => {
     setSubmitted(rows);
@@ -30,25 +31,37 @@ export function useStartingLineups(db: SupabaseClient, match: Match, basketball:
     setFailed(false);
   }, []);
 
+  // Focus, realtime and manual retries can overlap with the pregame check.
+  // Only the newest request may replace a coach submission or clear an error.
+  const reload = useCallback(async () => {
+    const request = ++latest.current;
+    setLoading(true);
+    try {
+      const fresh = await load();
+      if (request !== latest.current) return;
+      apply(fresh);
+      return fresh;
+    } catch {
+      if (request === latest.current) setFailed(true);
+    } finally {
+      if (request === latest.current) setLoading(false);
+    }
+  }, [apply, load]);
+
   useEffect(() => {
-    let current = true;
-    const refresh = () => {
-      load().then(data => { if (current) apply(data); })
-        .catch(() => { if (current) setFailed(true); })
-        .finally(() => { if (current) setLoading(false); });
-    };
+    const refresh = () => { void reload(); };
     refresh();
-    if (match.status !== "scheduled") return () => { current = false; };
+    if (match.status !== "scheduled") return () => { latest.current++; };
     window.addEventListener("focus", refresh);
     const channel = db.channel("starters-" + match.id).on("postgres_changes", {
       event: "*", schema: "public", table: "match_lineups", filter: "match_id=eq." + match.id,
     }, refresh).subscribe();
     return () => {
-      current = false;
+      latest.current++;
       window.removeEventListener("focus", refresh);
       void db.removeChannel(channel);
     };
-  }, [load, apply, match.status, match.id, db]);
+  }, [reload, match.status, match.id, db]);
 
   function eligibleStarter(p: Player) {
     return p.is_active !== false && p.status !== "retired" && p.status !== "alumni" && !suspended.has(p.id);
@@ -75,16 +88,10 @@ export function useStartingLineups(db: SupabaseClient, match: Match, basketball:
       ids.every(id => roster.some(p => p.id === id && eligibleStarter(p)));
   });
   async function verify() {
-    try {
-      const fresh = await load();
-      apply(fresh);
-      return JSON.stringify(fresh.rows) === JSON.stringify(submitted) &&
-        ![...starters.home, ...starters.away].some(id => fresh.bans.has(id));
-    } catch {
-      setFailed(true);
-      return false;
-    }
+    const fresh = await reload();
+    return !!fresh && JSON.stringify(fresh.rows) === JSON.stringify(submitted) &&
+      ![...starters.home, ...starters.away].some(id => fresh.bans.has(id));
   }
 
-  return { submitted, starters, coachSides, eligibleStarter, ready, verify, failed, loading, setPicks };
+  return { submitted, starters, coachSides, eligibleStarter, ready, verify, failed, loading, setPicks, reload };
 }

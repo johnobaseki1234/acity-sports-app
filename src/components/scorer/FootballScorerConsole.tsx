@@ -12,7 +12,7 @@ import { PlayerPicker } from "./PlayerPicker";
 import { AssistPicker } from "./AssistPicker";
 import { PickerShell, PickerOption } from "./PickerShell";
 import { ChaosMonkey } from "./ChaosMonkey";
-import { CopyDisplayLink, DeviceLinks, LiveClock, Section } from "./ScorerShared";
+import { CopyDisplayLink, DeviceLinks, LineupRetry, LiveClock, Section } from "./ScorerShared";
 import { useScorerEngine, type ScorerProps } from "@/lib/scorer/useScorerEngine";
 import { REGULATION_KICKS, type ShootoutSide, type ShootoutState } from "@/lib/football/shootout";
 import type { EventTypeConfig } from "@/lib/supabase/types";
@@ -216,7 +216,7 @@ export function FootballScorerConsole(props: ScorerProps) {
                 </details>
               );
             })}
-            {e.selection.failed && <p role="alert">Could not load lineups. Refresh to retry.</p>}
+            {e.selection.failed && <LineupRetry loading={e.selection.loading} reload={e.selection.reload} />}
           </div>
         )}
         {/* Game controls — official / full only */}

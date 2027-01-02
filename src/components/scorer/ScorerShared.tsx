@@ -200,6 +200,17 @@ export function LiveClock({
   );
 }
 
+export function LineupRetry({ loading, reload }: { loading: boolean; reload: () => void }) {
+  return (
+    <div role="alert" className="flex items-center justify-between gap-2 rounded-xl bg-amber-400/10 p-3 text-left text-xs text-amber-200">
+      <span>Couldn’t check lineups or suspensions. Your picks are still here.</span>
+      <button type="button" disabled={loading} onClick={reload} className="fx-btn fx-btn-sm fx-btn-neutral shrink-0">
+        {loading ? "Checking…" : "Try again"}
+      </button>
+    </div>
+  );
+}
+
 export function Section({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div>

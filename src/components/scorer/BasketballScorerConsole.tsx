@@ -16,7 +16,7 @@ import { ZonePicker } from "./ZonePicker";
 import { KeyboardHelp } from "./KeyboardHelp";
 import { Handover } from "./Handover";
 import { EventLog } from "./EventLog";
-import { CopyDisplayLink, DeviceLinks, LiveClock, Section } from "./ScorerShared";
+import { CopyDisplayLink, DeviceLinks, LineupRetry, LiveClock, Section } from "./ScorerShared";
 import { useScorerEngine, type ScorerProps } from "@/lib/scorer/useScorerEngine";
 import type { Player } from "@/lib/supabase/types";
 
@@ -233,7 +233,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
 
         {e.showControls && e.match.status === "scheduled" && (
           <div className="mt-4 space-y-2">
-            {e.selection?.failed && <p role="alert">Could not load lineups. Refresh to retry.</p>}
+            {e.selection.failed && <LineupRetry loading={e.selection.loading} reload={e.selection.reload} />}
             <p className="fx-meta">{e.openingReady ? "Check starting fives before tipoff" : "Select five active players per team to start"}</p>
             {(["home", "away"] as const).map(side => {
               const roster = side === "home" ? e.homePlayers : e.awayPlayers;

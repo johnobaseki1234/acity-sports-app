@@ -32,6 +32,7 @@
 - Revisit passing as a player contribution before the next season. Track total attempts first, then key passes and outcomes. Passing deferred by owner.
 
 ## P1
+- [x] Retry pregame lineup and suspension checks without losing scorer selections. Tested overlapping reads and both team sizes in Chrome with demo data. 31 focused tests passed.
 - [x] Show ~1 in basketball MIN for positive time below one minute. Keep DNP and untracked games distinct. Verified in mobile Chrome and 17 tests.
 - [x] Use submitted coach starters or scorer picks for both sports in Match Center. Show whole basketball minutes and restrict shot selection to the court. Local production build, Chrome checks and 28 tests passed.
 - [x] Track basketball playing time across substitutions, clock stops and periods. Use floor time for appearances, DNP and averages in timed games. Keep legacy counts for untracked games. Tested 48 checks and a local Chrome scorer rehearsal with simulated saves and finish.
