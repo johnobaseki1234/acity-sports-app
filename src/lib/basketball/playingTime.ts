@@ -8,6 +8,12 @@ export function periodLimit(sport: Sport, period: number) {
   return (period > (sport.periods?.count || 4) ? 5 : sport.periods?.duration_minutes || 10) * 60000;
 }
 
+export function boxScoreMinutes(ms: number | undefined, finished: boolean) {
+  if (ms == null) return "—";
+  if (ms === 0) return finished ? "DNP" : "0";
+  return ms < 60000 ? "~1" : String(Math.floor(ms / 60000));
+}
+
 export function formatTime(ms: number) {
   const seconds = ms > 0 ? Math.max(1, Math.floor(ms / 1000)) : 0;
   return [Math.floor(seconds / 60), seconds % 60].map(n => String(n).padStart(2, "0")).join(":");

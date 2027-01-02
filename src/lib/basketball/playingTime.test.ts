@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Match, MatchEvent, Sport } from "@/lib/supabase/types";
-import { clockPatch, formatTime, periodLimit, playingTime } from "./playingTime";
+import { boxScoreMinutes, clockPatch, formatTime, periodLimit, playingTime } from "./playingTime";
 import { gameCount, minutesPerGame } from "./appearances";
 import { calculatePPG } from "@/lib/stats/basketball";
 
@@ -19,6 +19,17 @@ const sub = event(2, "substitution", { played_ms: 120000, player_out_id: "a" }, 
 const back = event(3, "substitution", { played_ms: 180000, player_out_id: "k" }, "a");
 
 describe("basketball playing time", () => {
+  it("distinguishes sub-minute appearances from zero, DNP and unknown time", () => {
+    expect(boxScoreMinutes(undefined, true)).toBe("—");
+    expect(boxScoreMinutes(0, false)).toBe("0");
+    expect(boxScoreMinutes(0, true)).toBe("DNP");
+    expect(boxScoreMinutes(1, false)).toBe("~1");
+    expect(boxScoreMinutes(58000, true)).toBe("~1");
+    expect(boxScoreMinutes(60000, false)).toBe("1");
+    expect(boxScoreMinutes(119999, true)).toBe("1");
+    expect(boxScoreMinutes(120000, false)).toBe("2");
+  });
+
   it("credits all five, stops on the bench and resumes on return, including replay", () => {
     const time = playingTime(match, [back,sub,tip,sub], 240000)!;
     expect(formatTime(time.totals.get("a")!)).toBe("03:00");
