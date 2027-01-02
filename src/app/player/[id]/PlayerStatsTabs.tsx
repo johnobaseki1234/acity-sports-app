@@ -20,6 +20,7 @@ export type StatLine = {
 export type MatchExtra = {
   rating?: number | null;
   minutes?: number;
+  courtTime?: string;
   points?: number;
 };
 
@@ -461,6 +462,7 @@ function MatchCard({ row: m, extra }: { row: PlayerMatchLogRow; extra?: MatchExt
             {extra?.minutes != null && extra.minutes > 0 && (
               <span className="fx-meta tabular-nums">{extra.minutes}&prime;</span>
             )}
+            {extra?.courtTime && <span className="fx-meta tabular-nums">{extra.courtTime} MIN</span>}
             {extra?.points != null && (
               <span className="fx-meta tabular-nums">{extra.points} PTS</span>
             )}

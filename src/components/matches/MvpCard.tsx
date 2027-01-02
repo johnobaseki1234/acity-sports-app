@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Trophy, Star } from "lucide-react";
 import type { Match, MatchEvent, MatchLineup, Player, Sport } from "@/lib/supabase/types";
 import { buildFootballPlayerLine } from "@/lib/football/matchRating";
+import { playingTime } from "@/lib/basketball/playingTime";
 import { calculateBasketballRating } from "@/lib/ratings/basketball";
 
 type Props = {
@@ -106,8 +107,9 @@ export default function MvpCard({ matchId, sportSlug }: Props) {
           if (line.rating.rating !== null) consider(player, line.rating.rating);
         }
       } else {
-        // Basketball rating is a pure function of a player's own event rows.
+        const time = playingTime(match, evs, Date.now());
         for (const player of players) {
+          if (time && !time.totals.get(player.id)) continue;
           const own = evs.filter((e) => e.player_id === player.id || e.assist_player_id === player.id);
           if (own.length === 0) continue;
           consider(player, calculateBasketballRating(own));

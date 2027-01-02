@@ -1,5 +1,7 @@
 ﻿"use client";
 
+import { formatTime } from "@/lib/basketball/playingTime";
+import { usePlayingTime } from "@/lib/basketball/usePlayingTime";
 import { useMemo, type CSSProperties } from "react";
 import Link from "next/link";
 import { RemoteImage } from "@/components/ui/RemoteImage";
@@ -98,6 +100,7 @@ export function BoxScore({
   onSelectPlayer,
 }: Props) {
   const isBasketball = sport.slug === "basketball";
+  const time = usePlayingTime(isBasketball ? match : undefined, events);
   const isFootball = sport.slug === "football";
   const isVolleyball = sport.slug === "volleyball";
 
@@ -174,8 +177,8 @@ export function BoxScore({
   if (isBasketball) {
     return (
       <div className="space-y-4">
-        <NcaaTeamGrid teamName={homeTeam?.name ?? "Home"} teamSlug={homeTeam?.slug} rows={homeRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
-        <NcaaTeamGrid teamName={awayTeam?.name ?? "Away"} teamSlug={awayTeam?.slug} rows={awayRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
+        <NcaaTeamGrid totals={time?.totals} finished={match?.status === "finished"} teamName={homeTeam?.name ?? "Home"} teamSlug={homeTeam?.slug} rows={homeRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
+        <NcaaTeamGrid totals={time?.totals} finished={match?.status === "finished"} teamName={awayTeam?.name ?? "Away"} teamSlug={awayTeam?.slug} rows={awayRows} matchId={matchId} onSelectPlayer={onSelectPlayer} />
       </div>
     );
   }
@@ -244,6 +247,7 @@ function PlayerNameCell({ player, matchId }: { player: Player; matchId?: string 
 
 /** NCAA-style efficiency sheet: FG/FGA, 3PT/3PTA, FT/FTA, AST/STL/BLK/TO/PF. */
 function NcaaTeamGrid({
+  totals, finished,
   teamName,
   teamSlug,
   rows,
@@ -253,6 +257,8 @@ function NcaaTeamGrid({
   teamName: string;
   teamSlug?: string;
   rows: Row[];
+  totals?: Map<string, number>;
+  finished?: boolean;
   matchId?: string;
   onSelectPlayer?: (player: Player) => void;
 }) {
@@ -266,6 +272,7 @@ function NcaaTeamGrid({
           <thead>
             <tr className="text-[9px] font-black uppercase tracking-wider text-zinc-300 border-b border-white/10">
               <th className="sticky left-0 z-10 w-[calc(var(--player-name-ch)+2rem)] bg-zinc-900 py-2 pl-2 pr-1 text-left font-black sm:w-auto sm:pl-4 sm:pr-2">Player</th>
+              <th className="text-right px-1.5 py-2">MIN</th>
               <th className="text-right font-black px-1.5 py-2 w-10">PTS</th>
               <th className="text-right font-black px-1 py-2 w-9 sm:px-1.5 sm:w-14">REB</th>
               <th className="hidden text-right font-black px-1.5 py-2 w-14 sm:table-cell">FG</th>
@@ -283,6 +290,7 @@ function NcaaTeamGrid({
           </thead>
           <tbody>
             {rows.map(({ player, stats }) => {
+              const ms = totals?.get(player.id) ?? 0;
               const fgPct = pct(stats.fgMade, stats.fgAttempted);
               const threePct = pct(stats.threeMade, stats.threeAttempted);
               const ftPct = pct(stats.ftMade, stats.ftAttempted);
@@ -294,6 +302,9 @@ function NcaaTeamGrid({
                 >
                   <td className="sticky left-0 z-10 w-[calc(var(--player-name-ch)+2rem)] bg-zinc-900 py-1.5 pl-2 pr-1 sm:w-auto sm:py-2 sm:pl-4 sm:pr-2">
                     <PlayerNameCell player={player} matchId={matchId} />
+                  </td>
+                  <td className="text-right px-1.5 tabular-nums text-zinc-300">
+                    {!totals ? "—" : finished && !ms ? "DNP" : formatTime(ms)}
                   </td>
                   <td className={`text-right px-1.5 py-1.5 tabular-nums font-black sm:py-2 ${stats.score > 0 ? "text-fenrix-volt" : "text-zinc-300"}`}>
                     {stats.score}

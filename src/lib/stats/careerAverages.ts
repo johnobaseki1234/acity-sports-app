@@ -1,3 +1,4 @@
+import { gameCount, timedGames } from "@/lib/basketball/appearances";
 import { createClient } from "@/lib/supabase/client";
 import { calculatePPG, calculateRPG, calculateAPG, calculateFGPercent } from "@/lib/stats/basketball";
 
@@ -72,12 +73,21 @@ export async function fetchCareerAverages(
 ): Promise<CareerAverages | null> {
   const supabase = createClient();
 
-  const [{ data: totals }, { data: gameCount }] = await Promise.all([
+  const [{ data: totals }, { data: count, error: countError }] = await Promise.all([
     supabase.from("player_stats").select("*").eq("player_id", playerId).maybeSingle(),
     supabase.from("player_game_counts").select("games_played").eq("player_id", playerId).maybeSingle(),
   ]);
 
-  return computeCareerAverages(totals ?? undefined, gameCount?.games_played ?? 0, sportSlug);
+  if (countError) return null;
+  let games = count?.games_played ?? 0;
+  if (sportSlug === "basketball" && totals?.team_id) {
+    try {
+      games = gameCount(playerId, games, await timedGames(supabase, [totals.team_id]));
+    } catch {
+      return null;
+    }
+  }
+  return computeCareerAverages(totals ?? undefined, games, sportSlug);
 }
 
 export { calculateFGPercent };

@@ -1,5 +1,7 @@
 "use client";
 
+import { usePlayingTime } from "@/lib/basketball/usePlayingTime";
+import { formatTime } from "@/lib/basketball/playingTime";
 import { useState } from "react";
 import { ChevronLeft, Play, Pause, Square, Undo2, Zap, Check, X, AlertTriangle, WifiOff, Wifi, Keyboard, Minus, Plus, RefreshCw, Ban } from "lucide-react";
 import { SportIcon } from "@/components/ui/SportIcon";
@@ -24,6 +26,7 @@ import type { Player } from "@/lib/supabase/types";
  *  capture, timeouts, the on-court-5 substitution sheet, and desktop hotkeys. */
 export function BasketballScorerConsole(props: ScorerProps) {
   const e = useScorerEngine(props);
+  const time = usePlayingTime(e.match, e.orderedEvents);
 
   return (
     <div className="min-h-screen bg-fenrix-charcoal flex flex-col">
@@ -188,12 +191,16 @@ export function BasketballScorerConsole(props: ScorerProps) {
             {/* Continuous counting match clock — anchored to period_start_time */}
             {e.match.status === "live" && (
               <div className="flex justify-center mt-1.5">
-                <LiveClock
+                {time ? (
+                  <span className="font-mono text-sm font-black text-fenrix-volt">
+                    {formatTime(time.clock.elapsed)} {!e.match.clock_running ? "Paused" : time.clock.elapsed >= time.clock.limit ? "Period over" : ""}
+                  </span>
+                ) : <LiveClock
                   startedAt={e.match.period_start_time ?? e.match.started_at}
                   running={e.match.clock_running}
                   period={e.match.current_period ?? 1}
                   sportSlug={e.sport.slug}
-                />
+                />}
               </div>
             )}
           </div>
@@ -223,16 +230,40 @@ export function BasketballScorerConsole(props: ScorerProps) {
           </div>
         )}
 
+        {e.showControls && e.match.status === "scheduled" && (
+          <div className="mt-4 space-y-2">
+            <p className="fx-meta">{e.openingReady ? "Check starting fives before tipoff" : "Select five active players per team to start"}</p>
+            {(["home", "away"] as const).map(side => {
+              const roster = side === "home" ? e.homePlayers : e.awayPlayers;
+              return (
+                <button key={side} onClick={() => e.setSubSide(side)} disabled={e.saving}
+                  className="flex w-full items-center justify-between gap-2 rounded-xl bg-white/5 p-3 text-xs font-bold">
+                  <span>{(side === "home" ? e.match.home_team : e.match.away_team)?.short_name} · Edit five</span>
+                  <span className="text-fenrix-volt">{e.onCourt[side].map(id =>
+                    "#" + (roster.find(p => p.id === id)?.jersey_number ?? "?")).join("  ") || "Select starters"}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {e.match.status === "live" && !e.saving && !time && (
+          <p className="mt-2 text-xs text-amber-300">Player minutes unavailable. Check the quarter start and refresh.</p>
+        )}
         {/* Game controls — official / full only */}
         {e.showControls && (
-        <div className="flex justify-center gap-3 mt-4">
+        <div className="flex flex-wrap justify-center gap-3 mt-4">
           {e.match.status === "scheduled" && (
-            <button onClick={e.startMatch} disabled={e.saving} className="fx-btn fx-btn-lg fx-btn-volt">
+            <button onClick={e.startMatch} disabled={e.saving || !e.openingReady} className="fx-btn fx-btn-lg fx-btn-volt">
               <Play className="h-4 w-4" /> Start Match
             </button>
           )}
           {e.match.status === "live" && (
             <>
+              {time && time.clock.elapsed < time.clock.limit && (
+                <button onClick={e.toggleClock} disabled={e.saving} className="fx-btn fx-btn-md fx-btn-volt">
+                  {e.match.clock_running ? "Pause clock" : "Resume clock"}
+                </button>
+              )}
               {(() => {
                 const isEndMatch =
                   (e.match.current_period ?? 0) >= e.sportPeriodsCount &&
@@ -292,6 +323,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
                   team={side === "home" ? e.match.home_team! : e.match.away_team!}
                   roster={side === "home" ? e.homePlayers : e.awayPlayers}
                   onCourtIds={e.onCourt[side]}
+                  totals={time?.totals}
                   personalFouls={e.personalFouls}
                   ejectedIds={e.ejectedIds}
                   saving={e.saving}
@@ -306,7 +338,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
 
           {/* Event log */}
           <Section label="Event Log">
-            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={e.setEditingEvent} />
+            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={event => { if (!event.event_type.startsWith("quarter_")) e.setEditingEvent(event); }} />
           </Section>
 
           {/* Chaos engineering panel — development builds only */}
@@ -334,7 +366,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
             </div>
           )}
           <Section label={`${e.periodLabel()} Events`}>
-            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={e.setEditingEvent} />
+            <EventLog events={e.orderedEvents} sport={e.sport} onSelectEvent={event => { if (!event.event_type.startsWith("quarter_")) e.setEditingEvent(event); }} />
           </Section>
         </div>
       )}
@@ -557,6 +589,7 @@ export function BasketballScorerConsole(props: ScorerProps) {
           teamName={e.subSide === "home" ? (e.match.home_team?.name ?? "Home") : (e.match.away_team?.name ?? "Away")}
           roster={(e.subSide === "home" ? e.homePlayers : e.awayPlayers).filter((p) => p.is_active !== false)}
           onCourtIds={e.onCourt[e.subSide]}
+          totals={time?.totals}
           personalFouls={e.personalFouls}
           ejectedIds={e.ejectedIds}
           onDone={(five) => e.commitSub(e.subSide!, five)}
@@ -630,6 +663,7 @@ function BasketballHud({
   team,
   roster,
   onCourtIds,
+  totals,
   personalFouls,
   ejectedIds,
   saving,
@@ -642,6 +676,7 @@ function BasketballHud({
   team: { id: string; name: string; short_name: string };
   roster: Player[];
   onCourtIds: string[];
+  totals?: Map<string, number>;
   personalFouls: Record<string, number>;
   ejectedIds: Set<string>;
   saving: boolean;
@@ -731,15 +766,17 @@ function BasketballHud({
       <div className="flex items-center gap-2 overflow-x-auto pt-1">
         <button
           onClick={onOpenSub}
+          disabled={saving}
           aria-label="Substitution"
           className="fx-btn h-14 w-14 shrink-0 rounded-xl border border-fenrix-volt/40 bg-fenrix-volt/15 text-fenrix-volt hover:bg-fenrix-volt/25"
         >
           <RefreshCw className="h-5 w-5" />
         </button>
         {onCourt.map((p) => (
-          <div key={p.id} className="h-14 w-14 shrink-0 grid content-center rounded-xl bg-white/5 border border-[color:var(--fenrix-line)] px-1 text-center">
+          <div key={p.id} className="min-h-16 w-14 shrink-0 grid content-center rounded-xl bg-white/5 border border-[color:var(--fenrix-line)] px-1 text-center">
             <div className="text-sm font-black text-white tabular-nums leading-none">#{p.jersey_number ?? "?"}</div>
             <div className="mt-1 text-[9px] font-bold text-zinc-400 truncate">{p.name.split(" ").slice(-1)[0]}</div>
+            {totals && <div className="text-[11px] font-bold tabular-nums text-fenrix-volt">{formatTime(totals.get(p.id) ?? 0)}</div>}
             <div className={`mt-0.5 text-[9px] font-black ${(personalFouls[p.id] ?? 0) >= 5 ? "text-fenrix-crimson" : "text-zinc-500"}`}>
               {personalFouls[p.id] ?? 0} PF
             </div>
@@ -774,6 +811,7 @@ function SubstitutionSheet({
   teamName,
   roster,
   onCourtIds,
+  totals,
   personalFouls,
   ejectedIds,
   onDone,
@@ -782,6 +820,7 @@ function SubstitutionSheet({
   teamName: string;
   roster: Player[];
   onCourtIds: string[];
+  totals?: Map<string, number>;
   personalFouls: Record<string, number>;
   ejectedIds: Set<string>;
   onDone: (five: string[]) => void;
@@ -855,6 +894,7 @@ function SubstitutionSheet({
                   {p.name}
                 </div>
                 <div className={`fx-label-sm ${isEjected ? "text-fenrix-crimson" : isOn ? "text-fenrix-volt/70" : "text-zinc-500"}`}>
+                  {totals && <span className="tabular-nums">{formatTime(totals.get(p.id) ?? 0)} · </span>}
                   {isEjected ? "Ejected" : `${personalFouls[p.id] ?? 0} PF`}
                 </div>
               </button>

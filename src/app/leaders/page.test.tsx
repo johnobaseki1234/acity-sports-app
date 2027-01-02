@@ -25,6 +25,8 @@ const client = {
       order() { return this; },
       eq() { return this; },
       not() { return this; },
+      is() { return this; },
+      neq() { return this; },
       in(_field: string, ids: string[]) {
         if (table === "teams") return { data: [] };
         if (table !== "player_game_counts") return this;

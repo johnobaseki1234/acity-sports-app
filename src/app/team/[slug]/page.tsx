@@ -1,3 +1,4 @@
+import { gameCount, timedGames } from "@/lib/basketball/appearances";
 import { MatchRetry } from "@/components/matches/MatchRetry";
 import type { Metadata } from "next";
 import { createPublicClient } from "../../../lib/supabase/public";
@@ -120,6 +121,15 @@ export default async function TeamProfilePage({ params }: TeamPageProps) {
       .find(Boolean) ??
     [...statsByPlayer.values()].map((s) => s.sport_slug).find(Boolean) ??
     null;
+
+  if (teamSportSlug === "basketball" && !statsUnavailable) {
+    try {
+      const games = await timedGames(supabase, [team.id]);
+      for (const { id } of allPlayers) gamesByPlayer.set(id, gameCount(id, gamesByPlayer.get(id) ?? 0, games));
+    } catch {
+      statsUnavailable = true;
+    }
+  }
 
   const unavailable = [
     playersError && "roster",

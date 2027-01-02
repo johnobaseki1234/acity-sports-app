@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, Suspense } from "react";
+import { gameCount, timedGames } from "@/lib/basketball/appearances";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -145,6 +146,16 @@ function LeagueLeadersContent() {
           break;
         }
         for (const row of data) counts[row.player_id] = row.games_played;
+      }
+
+      if (!countsFailed && basketballIds.length) {
+        try {
+          const games = await timedGames(supabase, stats.filter(row => row.sport_slug === "basketball").map(row => row.team_id));
+          for (const id of new Set(basketballIds)) counts[id] = gameCount(id, counts[id] ?? 0, games);
+        } catch {
+          countsFailed = true;
+        }
+        if (cancelled) return;
       }
 
       // Publish one complete refresh so a failure cannot mix two different snapshots.

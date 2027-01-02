@@ -1,3 +1,5 @@
+import { gameCount, minutesPerGame, timedGames } from "@/lib/basketball/appearances";
+import { formatTime } from "@/lib/basketball/playingTime";
 import { MatchRetry } from "@/components/matches/MatchRetry";
 import type { Metadata } from "next";
 import { createPublicClient } from "../../../lib/supabase/public";
@@ -140,10 +142,7 @@ function basketballStatLines(mine: BasketballAverages, pool: BasketballAverages[
     // player's turnovers/fouls being something to climb the leaderboard on.
     { label: "TOPG", value: mine.topg },
     { label: "PFPG", value: mine.pfpg },
-    // No game clock is captured for basketball yet (player_stats.minutes_played
-    // is a hardcoded 0 — see BasketballAverages.mpg), so this is always "—"
-    // rather than a fabricated 0.0.
-    { label: "MPG", value: mine.mpg ?? "—" },
+    { label: "MPG", value: mine.mpg ?? "—", sub: mine.mpg == null ? undefined : "Timed games only" },
   ];
 }
 
@@ -496,13 +495,22 @@ async function loadPlayerStats(supabase: SupabaseLike, player: Player & { team?:
   const peerPlayerIds = allStats.map((r) => String(r.player_id));
   const countRows = await fetchInChunks<{ player_id: string; games_played: number }>(
     peerPlayerIds,
-    (batch) =>
-      supabase.from("player_game_counts").select("player_id, games_played").in("player_id", batch)
+    async (batch) => {
+      const result = await supabase.from("player_game_counts").select("player_id, games_played").in("player_id", batch);
+      if (result.error) throw new Error("Appearance counts unavailable");
+      return result;
+    }
   );
 
   const gameCounts = new Map<string, number>(
     countRows.map((c) => [c.player_id, c.games_played ?? 0])
   );
+
+  const basketballRows = allStats.filter(r => r.sport_slug === "basketball");
+  const timed = await timedGames(supabase, basketballRows.map(r => String(r.team_id)));
+  for (const id of new Set(basketballRows.map(r => String(r.player_id)))) {
+    gameCounts.set(id, gameCount(id, gameCounts.get(id) ?? 0, timed));
+  }
 
   // Basketball ranking universe: everyone rostered in the same competitions.
   const basketballPool = allStats
@@ -558,8 +566,16 @@ async function loadPlayerStats(supabase: SupabaseLike, player: Player & { team?:
       const mine =
         basketballPool.find((a) => a.playerId === rec.id) ??
         computeBasketballAverages(viewRow ?? { player_id: rec.id }, gameCounts.get(rec.id) ?? 0);
-      stats = basketballStatLines(mine, basketballPool);
+      stats = basketballStatLines({ ...mine, mpg: minutesPerGame(rec.id, timed) }, basketballPool);
       matchExtras = deriveBasketballPoints(rawEvents, sport);
+      const logged = new Set(rawEvents.map(e => e.match?.id));
+      for (const game of timed) {
+        const ms = game.totals.get(rec.id) ?? 0;
+        if (!ms) continue;
+        const id = game.match.id;
+        if (!logged.has(id)) appearanceOnly.push(game.match);
+        matchExtras[id] = { points: matchExtras[id]?.points ?? 0, courtTime: formatTime(ms) };
+      }
     } else if (sport.slug === "football") {
       stats = footballStatLines(viewRow);
       const derived = await deriveFootballRatings(supabase, rec as Player & { team?: Team }, rawEvents, sport);
@@ -634,7 +650,8 @@ async function loadPlayerStats(supabase: SupabaseLike, player: Player & { team?:
       // result and this player's contribution. Replaces the flat event list.
       matchLog: [
         ...buildPlayerMatchLog(
-          rawEvents as unknown as Parameters<typeof buildPlayerMatchLog>[0],
+          rawEvents.filter(e => sport.slug !== "basketball" ||
+            !timed.some(g => g.match.id === e.match?.id && !g.totals.get(rec.id))) as unknown as Parameters<typeof buildPlayerMatchLog>[0],
           rec.team_id
         ),
         ...appearanceOnly.map((m) => appearanceLogRow(m, rec.team_id)),

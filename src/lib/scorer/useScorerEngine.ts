@@ -1,3 +1,4 @@
+import { clockPatch, periodLimit, playingTime } from "@/lib/basketball/playingTime";
 import { expectedResult } from "./finish";
 import { correctOwnGoals } from "@/lib/match/headerStats";
 import { controlBlockReason } from "./controlGate";
@@ -373,12 +374,16 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   /** Fallback keeper picker, used when the defending side named no GK. */
   const [pendingSave, setPendingSave] = useState<{ side: "home" | "away"; pairId: string } | null>(null);
 
-  // Basketball live on-court 5 (player ids per team). Seeded from the submitted
-  // lineup or the first five by jersey; edited only through the sub sheet.
-  const [onCourt, setOnCourt] = useState<{ home: string[]; away: string[] }>({ home: [], away: [] });
+  // Editable before tipoff. Once live, replay the opening five and swaps.
+  const [startingFive, setStartingFive] = useState<{ home: string[]; away: string[] }>({ home: [], away: [] });
   // Declared early — captaincyFor() (below) reads this on every render, so it
   // must exist before that block runs, not just before it's defined.
   const isBasketball = sport.slug === "basketball";
+  const rotation = useMemo(() => isBasketball ? playingTime(match, events, Date.now()) : null,
+    [isBasketball, match, events]);
+  const onCourt = rotation?.court ?? startingFive;
+  const openingReady = onCourt.home.length === 5 && onCourt.away.length === 5;
+  const clockAtTap = () => isBasketball ? playingTime(match, events, Date.now())?.clock : undefined;
   // Lets the scorer wave off the captaincy prompt mid-play; it re-arms when a
   // different side needs one, so it can't be permanently lost.
   const [captaincyDismissed, setCaptaincyDismissed] = useState(false);
@@ -616,13 +621,31 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     return "half_end";
   }, [sport.slug]);
 
-  async function logSystemEvent(eventType: string) {
-    await insertMatchEvent({
+  async function logSystemEvent(eventType: string, period = match.current_period || 1, details?: Record<string, unknown>) {
+    const { data, error } = await insertMatchEvent({
       match_id: match.id,
       event_type: eventType,
       team_id: match.home_team_id,
-      period: match.current_period || 1,
+      period, details,
     });
+    if (isBasketball) {
+      if (error || !data) {
+        raiseSyncAlert("Quarter marker not confirmed. Refresh and check minutes before continuing.");
+        return;
+      }
+      setEvents(prev => [data as MatchEvent, ...prev.filter(e => e.id !== data.id)]);
+    }
+  }
+
+  async function toggleClock() {
+    const clock = clockAtTap();
+    if (!showControls || saving || !clock || match.status !== "live") return;
+    setSaving(true);
+    try {
+      await commitControl(clockPatch(clock, !match.clock_running, Date.now()));
+    } finally {
+      setSaving(false);
+    }
   }
 
   /**
@@ -659,18 +682,22 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   }
 
   async function startMatch() {
+    if (isBasketball && !openingReady) return;
+    const tip = Date.now();
     setSaving(true);
     const ok = await commitControl({
       status: "live",
       current_period: 1,
-      started_at: new Date().toISOString(),
+      started_at: new Date(tip).toISOString(),
       // Anchors the continuous live clock overlay — this was never set, so
       // the Go/Start action had no ticking clock to drive (the "Go" bug).
-      period_start_time: new Date().toISOString(),
+      period_start_time: new Date(tip).toISOString(),
       clock_running: true,
     });
     if (!ok) { setSaving(false); return; }
-    await logSystemEvent(getPeriodStartEventType());
+    await logSystemEvent(getPeriodStartEventType(), 1, isBasketball ? {
+      home_five: onCourt.home, away_five: onCourt.away, tip_ms: tip, limit_ms: periodLimit(sport, 1),
+    } : undefined);
     notifyMatchStarted(notifyTarget);
     setSaving(false);
   }
@@ -755,6 +782,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       return;
     }
 
+    const stop = clockAtTap();
     const isTied = match.home_score === match.away_score;
     const isLastScheduledPeriod = (match.current_period ?? 0) >= sportPeriodsCount;
     const canEndMatch =
@@ -763,16 +791,23 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
 
     if (canEndMatch) {
       if (!confirm("End the match? This will finalize the score.")) return;
+      if (stop && match.clock_running) {
+        setSaving(true);
+        const saved = await commitControl(clockPatch(stop, false, Date.now()));
+        setSaving(false);
+        if (!saved) return;
+      }
       await finishGame();
       return;
     }
     setSaving(true);
     const ok = await commitControl({
+      ...(stop ? clockPatch(stop, false, Date.now()) : {}),
       status: "halftime",
       clock_running: false,
     });
     if (!ok) { setSaving(false); return; }
-    await logSystemEvent(getPeriodEndEventType());
+    await logSystemEvent(getPeriodEndEventType(), match.current_period, stop ? { played_ms: stop.elapsed } : undefined);
     if (isBasketball) {
       notifyKeyMoment(notifyTarget, { eventType: "quarter_end", quarterNumber: match.current_period });
     }
@@ -780,15 +815,19 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
   }
 
   async function startNextPeriod() {
+    const tip = Date.now();
+    const period = (match.current_period ?? 1) + 1;
     setSaving(true);
     const ok = await commitControl({
       status: "live",
-      current_period: (match.current_period ?? 1) + 1,
-      period_start_time: new Date().toISOString(),
+      current_period: period,
+      period_start_time: new Date(tip).toISOString(),
       clock_running: true,
     });
     if (!ok) { setSaving(false); return; }
-    await logSystemEvent(getPeriodStartEventType());
+    await logSystemEvent(getPeriodStartEventType(), isBasketball ? period : undefined, isBasketball ? {
+      tip_ms: tip, limit_ms: periodLimit(sport, period), previous_ms: rotation?.clock.elapsed,
+    } : undefined);
     setSaving(false);
   }
 
@@ -926,20 +965,29 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
 
   /** Commit a new on-court 5 from the sub sheet, logging each swap to the ledger. */
   async function commitSub(side: "home" | "away", nextFive: string[]) {
+    if (nextFive.length !== 5 || nextFive.some(id => ejectedIds.has(id))) return;
+    if (match.status === "scheduled") {
+      setStartingFive(o => ({ ...o, [side]: nextFive }));
+      setSubSide(null);
+      return;
+    }
+    const played = clockAtTap()?.elapsed;
     const prev = onCourt[side];
     const cameOff = prev.filter((id) => !nextFive.includes(id));
     const cameOn = nextFive.filter((id) => !prev.includes(id));
-    setOnCourt((o) => ({ ...o, [side]: nextFive }));
+    if (!rotation) setStartingFive((o) => ({ ...o, [side]: nextFive }));
     setSubSide(null);
-    const et = sportEventTypes.find((e) => e.type === "substitution");
-    if (!et) return;
+    const et = sportEventTypes.find((e) => e.type === "substitution") ?? { type: "substitution", affects_score: false };
     const teamId = side === "home" ? match.home_team_id : match.away_team_id;
     const roster = side === "home" ? homePlayers : awayPlayers;
     for (let i = 0; i < cameOn.length; i++) {
       const inP = roster.find((p) => p.id === cameOn[i]);
       const outP = cameOff[i] ? roster.find((p) => p.id === cameOff[i]) : undefined;
       if (inP) {
-        await logEvent(et, teamId, inP, null, undefined, outP ? { player_out_id: outP.id, player_out_name: outP.name } : undefined);
+        await logEvent(et, teamId, inP, null, undefined, {
+          ...(outP ? { player_out_id: outP.id, player_out_name: outP.name } : {}),
+          ...(played != null ? { played_ms: played } : {}),
+        });
       }
     }
   }
@@ -969,6 +1017,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     const creditsHome = eventType.type === "own_goal" ? !isHome : isHome;
 
     const detailParts: Record<string, unknown> = {
+      ...(isBasketball && eventType.type === "technical_foul" && rotation ? { played_ms: clockAtTap()?.elapsed } : {}),
       ...(eventType.type.startsWith("missed_") ? { missed: true } : {}),
       ...(zone !== undefined ? { zone } : {}),
       ...(extraDetails ?? {}),
@@ -1068,7 +1117,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     setSaving(true);
 
     if (!isOnline) {
-      const newest = reconcileMatchEvents(events, "desc").find((e) => !e.voided_at);
+      const newest = reconcileMatchEvents(events, "desc").find((e) => !e.voided_at && !(isBasketball && e.event_type.startsWith("quarter_")));
       if (!newest) {
         raiseSyncAlert("Nothing to undo yet.");
         setSaving(false);
@@ -1094,11 +1143,13 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       return;
     }
 
-    const { data: latest, error: findErr } = await supabase
+    let undoQuery = supabase
       .from("match_events")
       .select("id")
       .eq("match_id", match.id)
-      .is("voided_at", null)
+      .is("voided_at", null);
+    if (isBasketball) undoQuery = undoQuery.not("event_type", "in", "(quarter_start,quarter_end,match_end)");
+    const { data: latest, error: findErr } = await undoQuery
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -1347,6 +1398,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       const { data } = await supabase
         .from("match_lineups")
         .select("team_id, player_id, submitted_at")
+        .eq("is_starter", true)
         .eq("match_id", match.id)
         .not("submitted_at", "is", null);
       if (cancelled) return;
@@ -1354,12 +1406,12 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       for (const row of (data ?? []) as { team_id: string; player_id: string }[]) {
         (byTeam[row.team_id] ??= []).push(row.player_id);
       }
-      setOnCourt((prev) => {
+      setStartingFive((prev) => {
         const next = { ...prev };
         for (const side of ["home", "away"] as const) {
           if (next[side].length > 0) continue;
           const teamId = side === "home" ? match.home_team_id : match.away_team_id;
-          const roster = side === "home" ? homePlayers : awayPlayers;
+          const roster = (side === "home" ? homePlayers : awayPlayers).filter(p => p.is_active !== false);
           const submitted = (byTeam[teamId] ?? []).filter((id) => roster.some((p) => p.id === id));
           const seed =
             submitted.length >= 5
@@ -1386,7 +1438,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
       `PLAYER EJECTED — 2 TECHNICAL FOULS${first ? `: #${first.jersey_number ?? "?"} ${first.name}` : ""}`
     );
     haptic([60, 40, 60, 40, 60]);
-    setOnCourt((o) => ({
+    setStartingFive((o) => ({
       home: o.home.filter((id) => !ejectedIds.has(id)),
       away: o.away.filter((id) => !ejectedIds.has(id)),
     }));
@@ -1487,7 +1539,7 @@ export function useScorerEngine({ match: initialMatch, sport, homePlayers, awayP
     // Basketball-specific
     onCourt, personalFouls, ejectedIds, flashKey, subSide, setSubSide,
     shotFunnel, setShotFunnel, zoneAwaiting, setZoneAwaiting, resolveZone, resolveShotOutcome, startShot, startMetric,
-    adjustTimeout, commitSub,
+    adjustTimeout, commitSub, toggleClock, openingReady,
     // Ledger edit actions
     voidEvent, restoreEvent, reattributeEvent,
     // Captaincy + substitution eligibility

@@ -37,10 +37,7 @@ export type BasketballAverages = {
   /** null until the 5-attempt qualifying floor is met */
   ftPct: number | null;
   tpPct: number | null;
-  /** Always null: `player_stats.minutes_played` is a hardcoded 0 for every
-   *  sport (see supabase/phase-bn/phase-bv — no game clock is captured for
-   *  basketball), so there is no real value to average. TODO: once the
-   *  scorer console tracks a per-player game clock, replace with a real avg. */
+  /** Filled from games with a recorded rotation only. */
   mpg: number | null;
 };
 
